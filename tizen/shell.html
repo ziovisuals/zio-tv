@@ -72,8 +72,32 @@
       });
     }
 
+    // Abonnement collé sur le Mac pendant l'installation (fichier du paquet, jamais en ligne) :
+    // appliqué une seule fois, pour ne pas écraser un changement fait ensuite dans l'app.
+    function preset(done) {
+      get('ziotv-config.json', 3000, function (txt) {
+        try {
+          var c = JSON.parse(txt), l = String(c.link || ''), sig = String(l.length) + ':' + l.slice(-12);
+          if (l && localStorage.getItem('ziotv.presetApplied') !== sig) {
+            var m = /^(https?:\/\/[^\/?#\s]+)[^?#\s]*\?([^#\s]*)/i.exec(l), q = {};
+            if (m) m[2].split('&').forEach(function (kv) { var p = kv.split('='); try { q[decodeURIComponent(p[0])] = decodeURIComponent((p[1] || '').replace(/\+/g, ' ')); } catch (e) {} });
+            if (m && q.username && q.password) {
+              localStorage.setItem('ziotv.source', JSON.stringify({ type: 'xtream', server: m[1], user: q.username, pass: q.password }));
+              localStorage.setItem('ziotv.presetApplied', sig);
+            } else if (/^https?:\/\//i.test(l)) {
+              localStorage.setItem('ziotv.source', JSON.stringify({ type: 'm3u', url: l }));
+              localStorage.setItem('ziotv.presetApplied', sig);
+            }
+          }
+        } catch (e) {}
+        done();
+      }, function () { done(); });
+    }
+
+    preset(function () {
     if (!REMOTE) return local('aucune adresse en ligne');
     get(REMOTE + 'index.html?t=' + Date.now(), 6000, function (html) { mount(html, REMOTE, 'en ligne'); }, local);
+    });
   })();
   </script>
 </body>

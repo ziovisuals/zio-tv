@@ -78,3 +78,9 @@ Les identifiants, les favoris et l'historique restent dans le navigateur (localS
 ## 1.5
 
 - **Programme en cours** sous la chaîne sélectionnée (sources Xtream), avec le temps restant.
+
+## 1.6 — Pas de saisie à la télécommande
+
+- **À l'installation** : `install-tv.sh` demande de coller le lien de l'abonnement (get.php?username=…&password=… ou lien M3U).
+  Il est mis uniquement dans le paquet installé sur la TV (dossier `build/`, jamais publié) et configure l'app au premier lancement.
+- **Dans l'app** : Réglages → Xtream Codes → « Lien complet » remplit serveur, utilisateur et mot de passe d'un coup.

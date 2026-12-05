@@ -256,6 +256,18 @@ var Sources = (function () {
     return finish(lib);
   }
 
+  // Lien Xtream complet -> serveur, utilisateur, mot de passe.
+  // Accepte get.php?username=…&password=…, player_api.php?…, ou …/live/utilisateur/motdepasse/123.ts
+  S.parseXtreamLink = function (link) {
+    link = String(link || '').trim();
+    var m = /^(https?:\/\/[^\/?#\s]+)(\/[^?#\s]*)?(\?[^#\s]*)?/i.exec(link); if (!m) return null;
+    var q = {}; (m[3] || '').replace(/^\?/, '').split('&').forEach(function (kv) { var p = kv.split('='); if (p[0]) { try { q[decodeURIComponent(p[0])] = decodeURIComponent((p[1] || '').replace(/\+/g, ' ')); } catch (e) { q[p[0]] = p[1] || ''; } } });
+    if (q.username && q.password) return { server: m[1], user: q.username, pass: q.password };
+    var path = /^\/(?:live|movie|series)\/([^\/]+)\/([^\/]+)\//.exec(m[2] || '') || /^\/([^\/]+)\/([^\/]+)\/\d+(\.\w+)?$/.exec(m[2] || '');
+    if (path) return { server: m[1], user: decodeURIComponent(path[1]), pass: decodeURIComponent(path[2]) };
+    return null;
+  };
+
   // ---------- Chargement ----------
   S.load = function (src, progress) {
     progress = progress || function () {};

@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.5.1';
+  var VERSION = '1.6.0';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -368,7 +368,19 @@ var App = (function () {
       i.oninput = function () { form[key] = i.value; };
       f.appendChild(i); p1.appendChild(f);
     };
-    if (form.type === 'xtream') { field('Serveur', 'server', 'url', 'http://exemple.com:8080'); field('Nom d’utilisateur', 'user'); field('Mot de passe', 'pass', 'password'); }
+    if (form.type === 'xtream') {
+      // Coller le lien complet remplit les trois champs d'un coup.
+      var lf = UI.el('div', 'field'); lf.innerHTML = '<label>Lien complet (le plus simple : colle ici le lien de ton abonnement)</label>';
+      var li = UI.el('input', 'focusable'); li.type = 'url'; li.placeholder = 'http://serveur:port/get.php?username=…&password=…'; li.autocomplete = 'off'; li.spellcheck = false;
+      li.oninput = function () {
+        var x = Sources.parseXtreamLink(li.value); if (!x) return;
+        form.server = x.server; form.user = x.user; form.pass = x.pass;
+        var ins = p1.querySelectorAll('.field input'); ins[1].value = x.server; ins[2].value = x.user; ins[3].value = x.pass;
+        setStatus('Lien reconnu : serveur, utilisateur et mot de passe remplis.', 'ok');
+      };
+      lf.appendChild(li); p1.appendChild(lf);
+      field('Serveur', 'server', 'url', 'http://exemple.com:8080'); field('Nom d’utilisateur', 'user'); field('Mot de passe', 'pass', 'password');
+    }
     if (form.type === 'm3u') {
       field('Adresse de la playlist', 'url', 'url', 'http://…/get.php?username=…&type=m3u_plus');
       var tb = UI.el('button', 'btn focusable', 'Remplir avec la playlist de test');

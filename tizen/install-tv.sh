@@ -51,6 +51,20 @@ echo "  ok : $(find "$BUILD" -type f | wc -l | tr -d ' ') fichiers"
 
 [ "${1:-}" = "--prepare" ] && { echo; echo "Dossier prêt : $BUILD"; exit 0; }
 
+# ---------- Abonnement (facultatif) ----------
+# Le lien collé ici va seulement dans le paquet installé sur la TV : il n'est ni publié ni gardé ailleurs.
+LINK="${ZIOTV_LINK:-}"
+if [ -z "$LINK" ] && [ -t 0 ]; then
+  etape "Ton abonnement (facultatif)"
+  echo "  Colle le lien de ton abonnement (get.php?username=…&password=… ou lien M3U),"
+  echo "  puis Entrée. Laisse vide pour le saisir plus tard dans l'app."
+  printf "  Lien : "; read -rs LINK; echo
+fi
+if [ -n "$LINK" ]; then
+  ZIOTV_LINK="$LINK" python3 -c 'import json,os,sys; json.dump({"link": os.environ["ZIOTV_LINK"].strip()}, open(sys.argv[1], "w"))' "$BUILD/ziotv-config.json"
+  echo "  ok : l'app sera configurée au premier lancement"
+fi
+
 TV_IP="${1:-}"; PROFILE="${2:-}"
 [ -n "$TV_IP" ] || stop "Donne l'adresse IP de la TV : bash tizen/install-tv.sh 192.168.1.50"
 [ -x "$TIZEN" ] || stop "Tizen Studio introuvable dans $TIZEN_HOME (installe-le, ou indique TIZEN_HOME=...)"
