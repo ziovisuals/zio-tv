@@ -105,3 +105,9 @@ Les identifiants, les favoris et l'historique restent dans le navigateur (localS
 - Top Shelf immersif : la grande image du film, son résumé, son genre, son année et sa durée sont
   récupérés automatiquement ; un film sans grande image est présenté avec son affiche en jaquette.
 - Apparition douce au changement d'onglet ; plus de cassure sous le Top Shelf en mode léger.
+
+## 1.10 — Ouverture animée, rendu plus léger
+- Écran d'ouverture « Bienvenue sur Zio TV » : halo, titre qui monte, « Zio » qui glisse, pastille
+  « TV » qui arrive en rebond puis un reflet qui la traverse (2,3 s, animations légères).
+- Mode léger : moins de vignettes dessinées à la fois, rangées hors écran non dessinées,
+  le stockage n'est plus relu pour chaque vignette.

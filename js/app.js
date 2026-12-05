@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.9.0';
+  var VERSION = '1.10.0';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -24,6 +24,7 @@ var App = (function () {
     document.querySelectorAll('.tab').forEach(function (t) { t.addEventListener('click', function () { A.go(t.dataset.tab, true); }); });
     main.addEventListener('scroll', function () { tuck(); if (A.moreCheck) A.moreCheck(); });
     clock(); setInterval(clock, 15000);
+    var introDone = new Promise(function (r) { setTimeout(r, 2300); });
     Sources.detectProxy().then(function () { return loadSource(Store.source(), splashStatus); })
       .then(function () {
         A.go('home');
@@ -36,6 +37,7 @@ var App = (function () {
         var src = Store.source(), acc = src && src.type === 'xtream' && Store.get('account', null), left = Sources.daysLeft(acc);
         if (left !== null && left <= 7) setTimeout(function () { UI.toast(left < 0 ? 'Ton abonnement a expiré' : left === 0 ? 'Ton abonnement expire aujourd’hui' : 'Ton abonnement expire dans ' + left + ' jour' + (left > 1 ? 's' : '')); }, 1200);
       })
+      .then(function () { return introDone; })
       .then(function () { $('splash').classList.add('gone'); setTimeout(function () { Nav.focus(Nav.all().filter(function (el) { return !el.closest('#tabbar'); })[0] || Nav.all()[0]); }, 50); });
   };
   function splashStatus(m) { $('splash-status').textContent = m; }
@@ -300,7 +302,7 @@ var App = (function () {
     function draw(items) {
       var sel = A.sel[kind];
       grid.innerHTML = ''; A.moreCheck = null;
-      var onOpen = open(items), shown = 0, STEP = 200;
+      var onOpen = open(items), shown = 0, STEP = document.documentElement.classList.contains('lite') ? 48 : 200;
       var sentinel = UI.el('div', 'more');
       function more() {
         var frag = document.createDocumentFragment();

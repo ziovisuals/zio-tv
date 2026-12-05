@@ -1,20 +1,27 @@
 // Stockage local : source, favoris, historique (reprise de lecture), préférences.
 var Store = (function () {
   var P = 'ziotv.';
-  function get(k, d) { try { var v = localStorage.getItem(P + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
-  function set(k, v) { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) { console.warn('stockage plein', e); } }
+  var memo = {};
+  function get(k, d) {
+    try {
+      var v = localStorage.getItem(P + k); if (v == null) return d;
+      var m = memo[k]; if (m && m.raw === v) return m.val;
+      var val = JSON.parse(v); memo[k] = { raw: v, val: val }; return val;
+    } catch (e) { return d; }
+  }
+  function set(k, v) { try { delete memo[k]; localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) { console.warn('stockage plein', e); } }
 
   return {
     get: get, set: set,
     source: function () { return get('source', null); },
     setSource: function (s) { set('source', s); },
-    prefs: function () { return Object.assign({ proxy: 'auto', engine: 'auto', lastChannel: null, autoplay: false, fx: 'auto' }, get('prefs', {})); },
+    prefs: function () { return Object.assign({}, { proxy: 'auto', engine: 'auto', lastChannel: null, autoplay: false, fx: 'auto' }, get('prefs', {})); },
     setPref: function (k, v) { var p = this.prefs(); p[k] = v; set('prefs', p); },
 
     favs: function () { return get('favs', []); },
     isFav: function (key) { return this.favs().some(function (f) { return f.key === key; }); },
     toggleFav: function (item) {
-      var f = this.favs(), i = f.findIndex(function (x) { return x.key === item.key; });
+      var f = this.favs().slice(), i = f.findIndex(function (x) { return x.key === item.key; });
       if (i >= 0) f.splice(i, 1); else f.unshift(slim(item));
       set('favs', f); return i < 0;
     },

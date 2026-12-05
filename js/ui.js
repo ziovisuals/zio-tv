@@ -51,7 +51,7 @@ var UI = (function () {
     var r = U.el('section', 'row');
     r.appendChild(U.el('h2', 'row-title', U.esc(title) + (opts.count ? ' <small>' + opts.count + '</small>' : '')));
     var shelf = U.el('div', 'shelf'); shelf.setAttribute('data-group', 'row:' + title);
-    items.slice(0, opts.max || 40).forEach(function (it) { shelf.appendChild(U.card(it, variant, onOpen, opts.sub ? opts.sub(it) : '')); });
+    items.slice(0, opts.max || (document.documentElement.classList.contains('lite') ? 18 : 40)).forEach(function (it) { shelf.appendChild(U.card(it, variant, onOpen, opts.sub ? opts.sub(it) : '')); });
     r.appendChild(shelf);
     return r;
   };

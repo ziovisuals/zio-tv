@@ -267,11 +267,35 @@ button, input, select { font: inherit; color: inherit; background: none; border:
   background: rgba(0,0,0,.78); color: #9cf59c; font: 1rem/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; z-index: 5; }
 
 /* ---------- Écran de démarrage et notifications ---------- */
-#splash { position: fixed; inset: 0; z-index: 100; background: radial-gradient(60% 60% at 50% 45%, #15151c, var(--bg)); display: grid; place-content: center; text-align: center; gap: 1.5rem; transition: opacity .7s var(--ease); }
-#splash.gone { opacity: 0; pointer-events: none; }
-.splash-logo { font-size: 6rem; font-weight: 800; letter-spacing: -.05em; }
-.splash-logo span { margin-left: .4rem; padding: .1rem .9rem; border-radius: 1.2rem; background: #fff; color: #000; }
-.splash-status { color: var(--muted); font-size: 1.3rem; }
+/* ---------- Écran d'ouverture animé ---------- */
+#splash { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: grid; place-items: center; overflow: hidden; }
+#splash.gone { animation: splashOut .7s var(--ease) forwards; pointer-events: none; }
+#splash.gone .splash-center { animation: logoOut .7s var(--ease) forwards; }
+@keyframes splashOut { 0%, 25% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+@keyframes logoOut { to { transform: scale(1.12); opacity: 0; } }
+/* halo lumineux qui s'ouvre derrière le logo */
+.splash-glow { position: absolute; left: 50%; top: 50%; width: 70rem; height: 70rem; margin: -35rem 0 0 -35rem; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(75,163,255,.22), rgba(120,90,255,.10) 45%, transparent 70%);
+  opacity: 0; transform: scale(.4); animation: glowIn 1.6s .15s var(--ease) forwards; }
+@keyframes glowIn { to { opacity: 1; transform: scale(1); } }
+.splash-center { position: relative; text-align: center; }
+.splash-hello { font-size: 2rem; font-weight: 600; letter-spacing: .02em; color: var(--muted); margin-bottom: 1.4rem;
+  opacity: 0; transform: translateY(1.2rem); animation: helloIn .9s .1s var(--ease) forwards; }
+@keyframes helloIn { to { opacity: 1; transform: none; } }
+.splash-logo { display: inline-flex; align-items: center; font-size: 8rem; font-weight: 800; letter-spacing: -.05em; line-height: 1; }
+.splash-logo .z { display: inline-block; opacity: 0; transform: translateX(3rem); animation: zIn .9s .55s var(--ease) forwards; }
+@keyframes zIn { to { opacity: 1; transform: none; } }
+/* la pastille « TV » arrive en rebond, puis un reflet la traverse */
+.splash-logo .tv { position: relative; overflow: hidden; display: inline-block; margin-left: .9rem; padding: .25rem 1.6rem .35rem; border-radius: 1.8rem;
+  background: #fff; color: #000; opacity: 0; transform: scale(.2) rotate(-12deg); animation: tvIn .8s .85s var(--spring) forwards; }
+.splash-logo .tv i { font-style: normal; display: inline-block; }
+.splash-logo .tv::after { content: ""; position: absolute; top: -20%; bottom: -20%; width: 40%; left: -60%;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,.0) 20%, rgba(75,163,255,.55) 50%, transparent 80%);
+  transform: skewX(-18deg); animation: sheen 1s 1.55s var(--ease) forwards; }
+@keyframes tvIn { 60% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes sheen { to { left: 130%; } }
+.splash-status { position: absolute; left: 0; right: 0; bottom: 9vh; text-align: center; color: var(--faint); font-size: 1.2rem;
+  opacity: 0; animation: helloIn .6s 1.6s var(--ease) forwards; }
 .toast { position: fixed; left: 50%; bottom: 3rem; transform: translateX(-50%); z-index: 120; padding: 1rem 1.8rem; border-radius: 99px; font-size: 1.2rem; font-weight: 600; }
 
 /* ---------- Barre des langues ---------- */
@@ -360,3 +384,8 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 .lite #ambient-shade { background: var(--bg); }
 .lite .hero::after { background: radial-gradient(90% 85% at 0% 100%, rgba(6,6,8,.92), transparent 65%), linear-gradient(0deg, var(--bg) 0%, rgba(6,6,8,.7) 18%, transparent 50%), linear-gradient(180deg, rgba(6,6,8,.55), transparent 22%); }
 .slot { min-height: 1px; }
+
+/* Mode léger : rangées et vignettes hors écran non dessinées, fonds de vignette unis */
+.lite .row { content-visibility: auto; contain-intrinsic-size: auto 26rem; }
+.lite .grid .card { content-visibility: auto; contain-intrinsic-size: auto 18rem; }
+.lite .art { background: #1b1b21 !important; }
