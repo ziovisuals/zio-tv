@@ -72,7 +72,7 @@ TV_IP="${1:-}"; PROFILE="${2:-}"
 
 # ---------- 2. Signature ----------
 if [ -z "$PROFILE" ]; then
-  PROFILE="$("$TIZEN" security-profiles list 2>/dev/null | awk '/\[O\]/ {print $1; exit}')"
+  PROFILE="$("$TIZEN" security-profiles list 2>/dev/null | awk '$2 == "O" {print $1; exit}')"
 fi
 [ -n "$PROFILE" ] || stop "Aucun certificat actif. Crée un certificat Samsung (TV) dans le Certificate Manager de Tizen Studio."
 etape "Création du paquet signé (certificat « $PROFILE »)"
