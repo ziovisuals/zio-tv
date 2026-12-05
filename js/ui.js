@@ -69,13 +69,37 @@ var UI = (function () {
 
   U.hero = function (items, onPlay, onInfo) {
     var h = U.el('section', 'hero'), i = 0, timer;
-    items.forEach(function (it, k) {
+    var url = function (u) { return 'url("' + String(u).replace(/"/g, '%22') + '")'; };
+    // Image de fond : la grande image du film si on l'a ; sinon l'affiche posée à droite ; sinon le logo.
+    function paintSlide(s, it) {
+      var old = s.querySelector('.hero-poster'); if (old) old.remove();
+      s.classList.remove('poster');
+      if (it.backdrop) { s.style.background = 'center 22% / cover no-repeat ' + url(it.backdrop) + ', ' + U.tint(it.name); return; }
+      if (it.poster && it.type !== 'live') {
+        s.classList.add('poster'); s.style.background = U.tint(it.name);
+        var im = new Image(); im.className = 'hero-poster'; im.alt = ''; im.decoding = 'async'; im.onerror = function () { im.remove(); }; im.src = it.poster; s.appendChild(im);
+        return;
+      }
+      var img = it.logo || it.poster;
+      s.style.background = img ? '74% 44% / 26rem no-repeat ' + url(img) + ', ' + U.tint(it.name) : U.tint(it.name);
+    }
+    var slides = items.map(function (it, k) {
       var s = U.el('div', 'hero-slide' + (k === 0 ? ' on' : ''));
-      var img = it.backdrop || it.poster || it.logo;
-      var fit = !it.backdrop && !it.poster && it.logo ? '74% 44% / 26rem no-repeat' : 'center 22% / cover no-repeat';
-      s.style.background = img ? fit + ' url("' + String(img).replace(/"/g, '%22') + '"), ' + U.tint(it.name) : U.tint(it.name);
-      h.appendChild(s);
+      paintSlide(s, it); h.appendChild(s); return s;
     });
+    // Les films n'ont souvent qu'une affiche dans la liste : on va chercher le fond, le résumé, l'année…
+    var asked = {};
+    function enrich(k) {
+      var it = items[k];
+      if (!it || asked[k] || it.type !== 'movie' || !Sources.movieInfo) return;
+      asked[k] = 1;
+      Sources.movieInfo(it).then(function (full) {
+        if (!document.body.contains(h)) return;
+        items[k] = full;
+        if (full.backdrop !== it.backdrop) paintSlide(slides[k], full);
+        if (i === k) paintInfo(k, true);
+      });
+    }
     var info = U.el('div', 'hero-info');
     info.innerHTML = '<div class="hero-kicker"></div><div class="hero-title"></div><div class="hero-meta"></div><div class="hero-text"></div>';
     var row = U.el('div', 'btn-row'); row.setAttribute('data-group', 'hero');
@@ -91,8 +115,12 @@ var UI = (function () {
     function paintFav() { var on = Store.isFav(items[i].key); fav.innerHTML = on ? ICON.check : ICON.plus; fav.title = on ? 'Dans Ma liste' : 'Ajouter à Ma liste'; }
     function show(k) {
       i = k;
-      h.querySelectorAll('.hero-slide').forEach(function (s, n) { s.classList.toggle('on', n === k); });
+      slides.forEach(function (s, n) { s.classList.toggle('on', n === k); });
       dots.querySelectorAll('i').forEach(function (d, n) { d.classList.toggle('on', n === k); });
+      paintInfo(k);
+      enrich(k); enrich((k + 1) % items.length);
+    }
+    function paintInfo(k, quiet) {
       var it = items[k], live = it.type === 'live';
       info.querySelector('.hero-kicker').innerHTML = live ? '<span class="dot"></span>En direct' : it.type === 'series' ? 'Série' : it.type === 'episode' ? 'Reprendre' : 'Film';
       info.querySelector('.hero-title').textContent = Sources.shortGroup(it.name);
@@ -103,7 +131,7 @@ var UI = (function () {
       play.querySelector('span').textContent = live ? 'Regarder' : it.type === 'series' ? 'Voir la série' : 'Lire';
       more.style.display = live ? 'none' : '';
       paintFav();
-      info.classList.remove('in'); void info.offsetWidth; info.classList.add('in');
+      if (!quiet) { info.classList.remove('in'); void info.offsetWidth; info.classList.add('in'); }
     }
     show(0);
     if (items.length > 1) timer = setInterval(function () { if (!document.body.contains(h)) return clearInterval(timer); if (!h.contains(Nav.current)) show((i + 1) % items.length); }, 8000);

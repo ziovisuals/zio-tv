@@ -95,3 +95,13 @@ Les identifiants, les favoris et l'historique restent dans le navigateur (localS
 - **Mode léger**, automatique dans l'app TV : pas de flou « verre », pas de fond d'ambiance animé,
   pas de grosses ombres ; défilement direct. *Réglages → Affichage* : Auto / Léger / Complet.
 - Navigation à la télécommande plus rapide : le voisin est cherché d'abord dans la même rangée ou grille.
+
+## 1.9 — Gros catalogues : chargement par catégorie
+- **Xtream** : au démarrage, l'app ne charge plus que la liste des catégories (quelques secondes, même
+  avec des centaines de milliers de titres). Une catégorie est demandée au serveur quand on l'ouvre,
+  puis gardée 1 h (mémoire + appareil) : le catalogue reste à jour sans tout télécharger.
+- L'accueil montre quelques catégories de ta langue ; la recherche charge le catalogue complet à la
+  première recherche (une fois par heure).
+- Top Shelf immersif : la grande image du film, son résumé, son genre, son année et sa durée sont
+  récupérés automatiquement ; un film sans grande image est présenté avec son affiche en jaquette.
+- Apparition douce au changement d'onglet ; plus de cassure sous le Top Shelf en mode léger.

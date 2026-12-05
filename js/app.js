@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.8.0';
+  var VERSION = '1.9.0';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -27,8 +27,10 @@ var App = (function () {
     Sources.detectProxy().then(function () { return loadSource(Store.source(), splashStatus); })
       .then(function () {
         A.go('home');
-        var pr = Store.prefs(), last = pr.autoplay && Sources.lib.live.find(function (c) { return c.key === pr.lastChannel; });
-        if (last) Player.open(last, Sources.lib.live.filter(function (c) { return c.group === last.group; }));
+        var pr = Store.prefs(), last = pr.autoplay && (Sources.lib.live.find(function (c) { return c.key === pr.lastChannel; }) ||
+          (Store.history().find(function (h) { return h.item.key === pr.lastChannel; }) || {}).item);
+        if (last) Sources.group('live', last.group).then(function (l) { Player.open(last, l.length ? l : [last]); }, function () { Player.open(last, [last]); });
+        return A.pending;
       }, function (e) { A.go('settings'); setStatus(e.message, 'err'); })
       .then(function () {
         var src = Store.source(), acc = src && src.type === 'xtream' && Store.get('account', null), left = Sources.daysLeft(acc);
@@ -47,9 +49,12 @@ var App = (function () {
       if (!c || !c.lib) return network();
       Sources.restore(src, c.lib);
       var xt = Sources.xt;
+      var kept = Sources.lib;
       Sources.load(src, function () {}).then(function (lib) {
         Store.cacheSet(key, lib);
         if (Sources.cacheKey(Store.source()) !== key) return;
+        var sig = function (l) { return ['liveGroups', 'movieGroups', 'seriesGroups'].map(function (k) { return l[k].map(function (g) { return g.name; }).join('|'); }).join('#'); };
+        if (lib.lazy && kept.lazy && sig(lib) === sig(kept)) { Sources.lib = kept; if (!Sources.xt) Sources.xt = xt; else Sources.xt.info = Sources.xt.info || xt.info; return; }
         if (!Sources.xt) Sources.xt = xt;
         if (!Player.isOpen() && $('detail').classList.contains('hidden') && A.tab !== 'settings' && A.tab !== 'search') A.render(true);
       }, function (e) { Sources.restore(src, c.lib); Sources.xt = xt; console.warn('rafraîchissement impossible', e); });
@@ -70,6 +75,7 @@ var App = (function () {
     var key = keepFocus && Nav.current && Nav.current.getAttribute('data-key');
     var y = main.scrollTop;
     main.innerHTML = ''; A.moreCheck = null;
+    if (!keepFocus) { main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter'); }
     ({ home: home, live: live, movies: function () { catalog('movies'); }, series: function () { catalog('series'); }, mylist: mylist, search: search, settings: settings }[A.tab] || home)();
     if (keepFocus) {
       main.scrollTop = y;
@@ -147,6 +153,7 @@ var App = (function () {
 
   // ---------- Accueil ----------
   function home() {
+    if (Sources.lib.lazy) return homeLazy();
     var L = Sources.lib, hist = Store.history(), favs = Store.favs();
     var resume = hist.filter(function (h) { return h.item.type !== 'live' && h.pos > 0; }).map(function (h) { return h.item; });
     var recentLive = hist.filter(function (h) { return h.item.type === 'live'; }).map(function (h) { return h.item; });
@@ -175,6 +182,47 @@ var App = (function () {
     if (L.series.length) main.appendChild(UI.row('Séries', L.series, 'poster', open()));
     L.movieGroups.filter(inL('movies')).slice(0, 3).forEach(function (g) { main.appendChild(UI.row(lbl('movies', g.name), L.movies.filter(function (m) { return m.group === g.name; }), 'poster', open(), { count: g.count })); });
   }
+  // Accueil quand le catalogue se charge par catégorie : quelques catégories de la langue choisie.
+  function homeLazy() {
+    var L = Sources.lib, hist = Store.history(), favs = Store.favs(), token = {};
+    A.homeToken = token;
+    var resume = hist.filter(function (h) { return h.item.type !== 'live' && h.pos > 0; }).map(function (h) { return h.item; });
+    var recentLive = hist.filter(function (h) { return h.item.type === 'live'; }).map(function (h) { return h.item; });
+    var inL = function (kind) { var lg = A.lang(kind); return function (g) { return lg === '__all' || Sources.langOf(g.name) === lg; }; };
+    var lbl = function (kind, name) { return A.lang(kind) === '__all' ? name : Sources.shortGroup(name); };
+    var slot = function () { var d = UI.el('div', 'slot'); main.appendChild(d); return d; };
+    var heroSlot = slot();
+    if (resume.length) main.appendChild(UI.row('Reprendre', resume, 'wide', function (it) { open()(it); }, { sub: function (it) { var h = Store.progress(it.key); return h && h.dur ? Math.round((h.dur - h.pos) / 60) + ' min restantes' : ''; } }));
+    if (recentLive.length) main.appendChild(UI.row('Chaînes récentes', recentLive, 'square', open(recentLive)));
+    if (favs.length) main.appendChild(UI.row('Ma liste', favs, 'poster', open()));
+    var jobs = [];
+    var add = function (kind, g, variant, title) {
+      var s = slot();
+      jobs.push(Sources.group(kind, g.name).then(function (items) {
+        if (A.homeToken !== token || !items.length) return [];
+        var list = kind === 'live' ? items : items.slice().sort(function (a, b) { return (b.added || 0) - (a.added || 0); });
+        s.replaceWith(UI.row(title || lbl(kind, g.name), list, variant, open(kind === 'live' ? items : null), { count: items.length }));
+        return list;
+      }, function () { s.remove(); return []; }));
+    };
+    var mg = L.movieGroups.filter(inL('movies')).slice(0, 3), sg = L.seriesGroups.filter(inL('series')).slice(0, 2), lg = L.liveGroups.filter(inL('live')).slice(0, 4);
+    lg.slice(0, 2).forEach(function (g) { add('live', g, 'square'); });
+    mg.forEach(function (g) { add('movies', g, 'poster'); });
+    sg.forEach(function (g) { add('series', g, 'poster'); });
+    lg.slice(2).forEach(function (g) { add('live', g, 'square'); });
+    // Top Shelf : les films et séries les plus récents des catégories affichées (avec image).
+    A.pending = Promise.all(jobs).then(function (lists) {
+      if (A.homeToken !== token) return;
+      var pool = [].concat.apply([], lists).filter(function (x) { return x.type !== 'live' && (x.backdrop || x.poster); })
+        .sort(function (a, b) { return (b.added || 0) - (a.added || 0); });
+      var featured = dedupe(resume.slice(0, 2).concat(pool.slice(0, 6))).slice(0, 6);
+      if (!featured.length) featured = recentLive.slice(0, 3);
+      if (featured.length) heroSlot.replaceWith(UI.hero(featured, function (it) { (it.type === 'series' ? showDetail : open())(it); }, showDetail)); else heroSlot.remove();
+      if (!main.querySelector('.card, .hero')) main.appendChild(UI.el('div', 'empty', 'Rien à afficher pour cette langue. Choisis-en une autre dans <b>Direct</b>, <b>Films</b> ou <b>Séries</b>.'));
+    });
+    return A.pending;
+  }
+
   function dedupe(a) { var s = {}; return a.filter(function (x) { if (s[x.key]) return false; s[x.key] = 1; return true; }); }
   function resolveLive(items) { var m = {}; Sources.lib.live.forEach(function (c) { m[c.key] = c; }); return items.map(function (i) { return m[i.key] || i; }); }
 
@@ -212,25 +260,45 @@ var App = (function () {
 
     var inLang = function (g) { return lang === '__all' || Sources.langOf(g) === lang; };
     var shownGroups = groups.filter(function (g) { return inLang(g.name); });
-    var pool = lang === '__all' ? all : all.filter(function (x) { return inLang(x.group); });
+    var lazy = !!Sources.lib.lazy;
+    var pool = lazy ? [] : lang === '__all' ? all : all.filter(function (x) { return inLang(x.group); });
 
     var lay = UI.el('div', 'live-layout'), side = UI.el('div', 'groups'), grid = UI.el('div', 'grid' + (variant === 'poster' ? ' posters' : ''));
     side.setAttribute('data-group', 'groups:' + kind); grid.setAttribute('data-group', 'grid:' + kind);
     var favKeys = {}; Store.favs().forEach(function (f) { favKeys[f.key] = 1; });
-    var entries = [{ id: '__all', name: kind === 'live' ? 'Toutes les chaînes' : 'Tout', count: pool.length },
-      { id: '__fav', name: '★ Favoris', count: pool.filter(function (x) { return favKeys[x.key]; }).length }]
+    var favList = Store.favs().filter(function (f) { return (f.type === 'live') === (kind === 'live') && (kind !== 'series' || f.type === 'series') && (kind !== 'movies' || f.type === 'movie'); });
+    var entries = (lazy ? [] : [{ id: '__all', name: kind === 'live' ? 'Toutes les chaînes' : 'Tout', count: pool.length }])
+      .concat([{ id: '__fav', name: '★ Favoris', count: lazy ? favList.length : pool.filter(function (x) { return favKeys[x.key]; }).length }])
       .concat(shownGroups.map(function (g) { return { id: g.name, name: lang === '__all' ? g.name : Sources.shortGroup(g.name), count: g.count }; }));
-    if (!entries.some(function (e) { return e.id === A.sel[kind]; })) A.sel[kind] = '__all';
+    if (!entries.some(function (e) { return e.id === A.sel[kind]; })) A.sel[kind] = lazy ? ((entries[1] || entries[0]).id) : '__all';
     entries.forEach(function (g) {
-      var b = UI.el('button', 'group focusable' + (A.sel[kind] === g.id ? ' active' : ''), '<span>' + esc(g.name) + '</span><span>' + g.count + '</span>');
+      var b = UI.el('button', 'group focusable' + (A.sel[kind] === g.id ? ' active' : ''), '<span>' + esc(g.name) + '</span><span>' + (g.count == null ? '' : g.count) + '</span>');
       b.onclick = function () { A.sel[kind] = g.id; side.querySelectorAll('.group').forEach(function (x) { x.classList.toggle('active', x === b); }); fill(); var f = grid.querySelector('.focusable'); if (f) Nav.focus(f); };
       side.appendChild(b);
     });
 
     // Grille chargée par paquets de 200 au fil du défilement : toutes les chaînes restent accessibles.
+    var fillToken;
     function fill() {
       var sel = A.sel[kind];
-      var items = sel === '__all' ? pool : sel === '__fav' ? pool.filter(function (x) { return favKeys[x.key]; }) : pool.filter(function (x) { return x.group === sel; });
+      if (lazy) {
+        if (sel === '__fav') return draw(favList);
+        var tk = fillToken = {};
+        grid.innerHTML = ''; A.moreCheck = null;
+        grid.appendChild(UI.el('div', 'more', 'Chargement de la catégorie…'));
+        Sources.group(kind, sel).then(function (items) {
+          if (fillToken !== tk || !document.body.contains(grid)) return;
+          var had = grid.contains(Nav.current);
+          var b = side.querySelector('.group.active span:last-child'); if (b) b.textContent = items.length;
+          draw(kind === 'live' ? items : items.slice().sort(function (a, b) { return (b.added || 0) - (a.added || 0); }));
+          if (had || !Nav.current || !document.body.contains(Nav.current)) { var f = grid.querySelector('.focusable'); if (f) Nav.focus(f); }
+        }, function (e) { if (fillToken === tk) grid.innerHTML = '<div class="more">Catégorie indisponible : ' + esc(e.message) + '</div>'; });
+        return;
+      }
+      draw(sel === '__all' ? pool : sel === '__fav' ? pool.filter(function (x) { return favKeys[x.key]; }) : pool.filter(function (x) { return x.group === sel; }));
+    }
+    function draw(items) {
+      var sel = A.sel[kind];
       grid.innerHTML = ''; A.moreCheck = null;
       var onOpen = open(items), shown = 0, STEP = 200;
       var sentinel = UI.el('div', 'more');
@@ -275,6 +343,11 @@ var App = (function () {
     var t;
     function run() {
       searchQ = input.value; res.innerHTML = '';
+      if (Sources.lib.lazy && searchQ.length >= 2 && !Sources.fullReady()) {
+        res.appendChild(UI.el('div', 'empty', 'Préparation de la recherche dans tout le catalogue… (une fois par heure)'));
+        Sources.loadFull().then(function () { if (document.body.contains(res)) run(); });
+        return;
+      }
       var r = Sources.search(searchQ);
       if (r.live.length) res.appendChild(UI.row('Chaînes', r.live, 'square', open(r.live)));
       if (r.movies.length) res.appendChild(UI.row('Films', r.movies, 'poster', open()));

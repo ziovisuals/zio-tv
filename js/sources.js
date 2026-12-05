@@ -125,7 +125,12 @@ var Sources = (function () {
     JP: 'Japon', PH: 'Philippines', SU: 'Suriname', CN: 'Chine', IN: 'Inde', PK: 'Pakistan', MA: 'Maroc', DZ: 'Algérie', TN: 'Tunisie'
   };
   var WORDS = { SWEDEN: 'SE', DENMARK: 'DK', NORWAY: 'NO', FINLAND: 'FI', ICELAND: 'IS', FRANCE: 'FR', ITALY: 'IT', SPAIN: 'ES', GERMANY: 'DE', ARABIC: 'AR' };
+  var langMemo = {};
   S.langOf = function (group) {
+    if (group in langMemo) return langMemo[group];
+    return (langMemo[group] = langOfRaw(group));
+  };
+  function langOfRaw(group) {
     var g = String(group || ''), m = g.match(/^\s*([A-Za-z0-9+]{2,6})\s*\|/);
     var code = m ? m[1].toUpperCase() : (WORDS[(g.match(/^\s*([A-Za-z]+)/) || [])[1] ? g.match(/^\s*([A-Za-z]+)/)[1].toUpperCase() : ''] || '');
     if (!code) { var w = g.match(/\b(FR|UK|US|DE|IT|ES|AR|TR|PT|NL|PL)\b/); code = w ? w[1] : '*'; }
@@ -136,7 +141,7 @@ var Sources = (function () {
   S.shortGroup = function (g) { return String(g || '').replace(/^\s*[A-Za-z0-9+]{2,6}\s*\|\s*/, '') || g; };
   function langsOf(groups) {
     var m = {};
-    groups.forEach(function (g) { var c = S.langOf(g.name); m[c] = (m[c] || 0) + g.count; });
+    groups.forEach(function (g) { var c = S.langOf(g.name); m[c] = (m[c] || 0) + (g.count == null ? 1 : g.count); });
     return Object.keys(m).map(function (c) { return { code: c, label: S.langLabel(c), count: m[c] }; })
       .sort(function (a, b) { return a.code === '*' ? 1 : b.code === '*' ? -1 : b.count - a.count; });
   }
@@ -174,11 +179,35 @@ var Sources = (function () {
     if (a.status && !/^active$/i.test(a.status)) parts.push('statut : ' + a.status);
     return parts.join(' · ');
   };
+  // « 01:58:00 » ou « 118 » -> « 1 h 58 »
+  S.dur = function (d) {
+    if (!d) return '';
+    var m = /^(\d+):(\d{2})(?::\d{2})?$/.exec(String(d)), min = m ? +m[1] * 60 + +m[2] : /^\d+$/.test(String(d)) ? +d : null;
+    if (min == null) return String(d);
+    return min >= 60 ? Math.floor(min / 60) + ' h ' + ('0' + min % 60).slice(-2) : min + ' min';
+  };
   S.daysLeft = function (a) { return a && a.exp ? Math.ceil((a.exp - Date.now()) / 86400000) : null; };
   function xtUrl(kind, id, ext) { var x = S.xt; return x.base + '/' + kind + '/' + encodeURIComponent(x.user) + '/' + encodeURIComponent(x.pass) + '/' + id + '.' + ext; }
   function catMap(arr) { var m = {}; (arr || []).forEach(function (c) { m[c.category_id] = c.category_name; }); return m; }
   function asArr(v) { return Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.values(v) : []); }
 
+  // Fiches Xtream -> éléments de l'app.
+  var MAP = {
+    live: function (c, g) { return { key: 'l:' + c.stream_id, type: 'live', name: c.name, logo: c.stream_icon || '', group: g,
+      xid: c.stream_id, epgId: c.epg_channel_id || '', urls: [xtUrl('live', c.stream_id, 'm3u8'), xtUrl('live', c.stream_id, 'ts')] }; },
+    movies: function (m, g) { return { key: 'm:' + m.stream_id, type: 'movie', name: m.name, poster: m.stream_icon || '', group: g,
+      xid: m.stream_id, ext: m.container_extension || 'mp4', rating: m.rating, added: +m.added || 0,
+      urls: [xtUrl('movie', m.stream_id, m.container_extension || 'mp4')] }; },
+    series: function (x, g) { return { key: 's:' + x.series_id, type: 'series', name: x.name, poster: x.cover || '', group: g,
+      xid: x.series_id, plot: x.plot, rating: x.rating, year: (x.releaseDate || '').slice(0, 4),
+      backdrop: asArr(x.backdrop_path)[0] || '', added: +x.last_modified || 0 }; }
+  };
+  var ACT = { live: 'get_live_streams', movies: 'get_vod_streams', series: 'get_series' };
+  var CATS = { live: 'get_live_categories', movies: 'get_vod_categories', series: 'get_series_categories' };
+  var GKEY = { live: 'liveGroups', movies: 'movieGroups', series: 'seriesGroups' };
+
+  // Xtream : au démarrage, seulement les catégories (léger). Le contenu d'une catégorie est
+  // demandé au serveur quand on l'ouvre, puis gardé 1 h : le catalogue reste à jour sans tout charger.
   function loadXtream(src, progress) {
     S.xt = { base: xtBase(src.server), user: src.user, pass: src.pass };
     progress('Connexion au serveur…');
@@ -186,31 +215,71 @@ var Sources = (function () {
       if (!info || !info.user_info || String(info.user_info.auth) !== '1') throw new Error('Identifiants refusés par le serveur');
       S.xt.info = info.user_info;
       Store.set('account', S.account(info.user_info));
-      progress('Chargement des chaînes, films et séries…');
-      return Promise.all([
-        xtApi('get_live_categories'), xtApi('get_live_streams'),
-        xtApi('get_vod_categories').catch(function () { return []; }), xtApi('get_vod_streams').catch(function () { return []; }),
-        xtApi('get_series_categories').catch(function () { return []; }), xtApi('get_series').catch(function () { return []; })
-      ]);
+      progress('Chargement des catégories…');
+      return Promise.all([xtApi(CATS.live), xtApi(CATS.movies).catch(function () { return []; }), xtApi(CATS.series).catch(function () { return []; })]);
     }).then(function (r) {
-      var lc = catMap(r[0]), vc = catMap(r[2]), sc = catMap(r[4]), lib = emptyLib();
-      asArr(r[1]).forEach(function (c) {
-        lib.live.push({ key: 'l:' + c.stream_id, type: 'live', name: c.name, logo: c.stream_icon || '', group: lc[c.category_id] || 'Autres',
-          xid: c.stream_id, epgId: c.epg_channel_id || '', urls: [xtUrl('live', c.stream_id, 'm3u8'), xtUrl('live', c.stream_id, 'ts')] });
+      var lib = emptyLib(); lib.lazy = true;
+      ['live', 'movies', 'series'].forEach(function (k, i) {
+        lib[GKEY[k]] = asArr(r[i]).map(function (c) { return { name: c.category_name || 'Autres', id: String(c.category_id), count: null }; });
       });
-      asArr(r[3]).forEach(function (m) {
-        lib.movies.push({ key: 'm:' + m.stream_id, type: 'movie', name: m.name, poster: m.stream_icon || '', group: vc[m.category_id] || 'Autres',
-          xid: m.stream_id, ext: m.container_extension || 'mp4', rating: m.rating, added: +m.added || 0,
-          urls: [xtUrl('movie', m.stream_id, m.container_extension || 'mp4')] });
-      });
-      asArr(r[5]).forEach(function (s) {
-        lib.series.push({ key: 's:' + s.series_id, type: 'series', name: s.name, poster: s.cover || '', group: sc[s.category_id] || 'Autres',
-          xid: s.series_id, plot: s.plot, rating: s.rating, year: (s.releaseDate || '').slice(0, 4),
-          backdrop: asArr(s.backdrop_path)[0] || '', added: +s.last_modified || 0 });
-      });
-      return finish(lib);
+      if (!lib.liveGroups.length && !lib.movieGroups.length && !lib.seriesGroups.length) throw new Error('Aucune catégorie sur ce compte');
+      lib.langs = { live: langsOf(lib.liveGroups), movies: langsOf(lib.movieGroups), series: langsOf(lib.seriesGroups) };
+      return lib;
     });
   }
+
+  // Contenu d'une catégorie (mémoire -> cache de l'appareil -> serveur).
+  var catMem = {}, TTL = 3600000;
+  S.group = function (kind, name) {
+    var L = S.lib;
+    if (!L.lazy) return Promise.resolve(L[kind].filter(function (x) { return x.group === name; }));
+    var g = L[GKEY[kind]].find(function (x) { return x.name === name; });
+    if (!g) return Promise.resolve([]);
+    var mk = kind + ':' + g.id, ck = 'cat:' + S.cacheKey(Store.source()) + ':' + mk, m = catMem[mk];
+    if (m && Date.now() - m.t < TTL) return m.p;
+    var fetchIt = function () {
+      return xtApi(ACT[kind], { category_id: g.id }).then(function (arr) {
+        var items = asArr(arr).map(function (x) { return MAP[kind](x, g.name); });
+        Store.cacheSet(ck, items); return items;
+      });
+    };
+    var p = Store.cacheGet(ck).then(function (c) {
+      if (c && c.lib && Date.now() - c.t < TTL) return c.lib;
+      return fetchIt().catch(function (e) { if (c && c.lib) return c.lib; throw e; });
+    }).then(function (items) {
+      g.count = items.length; merge(kind, items); return items;
+    });
+    catMem[mk] = { t: Date.now(), p: p };
+    p.catch(function () { delete catMem[mk]; });
+    return p;
+  };
+  // Ce qui a déjà été ouvert reste disponible (reprise, favoris, chaîne précédente…).
+  var seen = { live: {}, movies: {}, series: {} };
+  function merge(kind, items) {
+    var L = S.lib, s = seen[kind];
+    if (s.__lib !== L) { s = seen[kind] = { __lib: L }; L[kind].forEach(function (x) { s[x.key] = 1; }); }
+    items.forEach(function (x) { if (!s[x.key]) { s[x.key] = 1; L[kind].push(x); } });
+  }
+
+  // Catalogue complet d'un type, pour la recherche (chargé une fois, gardé 1 h).
+  var fullMem = {};
+  S.full = function (kind) {
+    var L = S.lib;
+    if (!L.lazy) return Promise.resolve(L[kind]);
+    var f = fullMem[kind];
+    if (f && f.lib === L && Date.now() - f.t < TTL) return f.p;
+    var gm = {}; L[GKEY[kind]].forEach(function (g) { gm[g.id] = g.name; });
+    var p = xtApi(ACT[kind]).then(function (arr) { return asArr(arr).map(function (x) { return MAP[kind](x, gm[x.category_id] || 'Autres'); }); });
+    fullMem[kind] = { t: Date.now(), lib: L, p: p };
+    p.catch(function () { delete fullMem[kind]; });
+    return p;
+  };
+  S.fullReady = function () { return ['live', 'movies', 'series'].every(function (k) { return fullMem[k] && fullMem[k].lib === S.lib && fullMem[k].done; }); };
+  S.loadFull = function () {
+    return Promise.all(['live', 'movies', 'series'].map(function (k) {
+      return S.full(k).then(function (l) { fullMem[k].done = true; fullMem[k].list = l; return l; }, function () { return []; });
+    }));
+  };
 
   // Détails d'un film (Xtream) : résumé, casting, fond.
   S.movieInfo = function (item) {
@@ -219,7 +288,7 @@ var Sources = (function () {
       var i = (r && r.info) || {};
       return Object.assign({}, item, {
         plot: i.plot || i.description, cast: i.cast || i.actors, director: i.director, genre: i.genre,
-        year: (i.releasedate || i.release_date || '').slice(0, 4), duration: i.duration, rating: i.rating || item.rating,
+        year: (i.releasedate || i.release_date || '').slice(0, 4), duration: S.dur(i.duration || i.episode_run_time), rating: i.rating || item.rating,
         backdrop: asArr(i.backdrop_path)[0] || item.backdrop || i.cover_big || '', poster: item.poster || i.movie_image
       });
     }).catch(function () { return item; });
@@ -302,7 +371,7 @@ var Sources = (function () {
     else if (src.type === 'file') p = Promise.resolve(S.parseM3U(src.text || ''));
     else p = Promise.resolve(demo());
     return p.then(function (lib) {
-      if (!lib.live.length && !lib.movies.length && !lib.series.length) throw new Error('Aucune chaîne trouvée dans cette source');
+      if (!lib.lazy && !lib.live.length && !lib.movies.length && !lib.series.length) throw new Error('Aucune chaîne trouvée dans cette source');
       S.lib = lib; return lib;
     });
   };
@@ -323,7 +392,8 @@ var Sources = (function () {
   S.search = function (q) {
     q = norm(q); if (q.length < 2) return { live: [], movies: [], series: [] };
     function f(list) { var out = []; for (var i = 0; i < list.length && out.length < 60; i++) if (norm(list[i].name).indexOf(q) >= 0) out.push(list[i]); return out; }
-    return { live: f(S.lib.live), movies: f(S.lib.movies), series: f(S.lib.series) };
+    var src = function (k) { var fm = fullMem[k]; return S.lib.lazy && fm && fm.lib === S.lib && fm.list ? fm.list : S.lib[k]; };
+    return { live: f(src('live')), movies: f(src('movies')), series: f(src('series')) };
   };
   function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
   S.norm = norm;

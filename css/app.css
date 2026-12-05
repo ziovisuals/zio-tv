@@ -345,3 +345,18 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 .lite .tab.focused, .lite .btn.focused, .lite .group.focused, .lite .chip.focused { box-shadow: none; }
 .lite #tabbar { transition: transform .2s ease-out, opacity .2s; }
 .lite #detail { animation: none; }
+
+/* ---------- Immersion ---------- */
+/* Film sans grande image : l'affiche posée à droite, comme une jaquette, sur un dégradé de sa couleur. */
+.hero-slide.poster::before { content: ""; position: absolute; inset: 0; background: radial-gradient(80% 90% at 75% 40%, transparent, rgba(6,6,8,.75) 75%); }
+.hero-poster { position: absolute; right: 9%; top: 15%; height: 62%; aspect-ratio: 2/3; object-fit: cover; border-radius: 1.4rem;
+  box-shadow: 0 2.5rem 5rem rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.1); }
+.lite .hero-poster { box-shadow: 0 1.5rem 3rem rgba(0,0,0,.55); }
+/* Changement d'onglet : apparition douce */
+#main.enter { animation: pageIn .28s var(--ease); }
+@keyframes pageIn { from { opacity: 0; transform: translateY(.8rem); } to { opacity: 1; transform: none; } }
+.lite #main.enter { animation-duration: .18s; }
+/* Mode léger : fond uni identique au bas du Top Shelf (plus de cassure) */
+.lite #ambient-shade { background: var(--bg); }
+.lite .hero::after { background: radial-gradient(90% 85% at 0% 100%, rgba(6,6,8,.92), transparent 65%), linear-gradient(0deg, var(--bg) 0%, rgba(6,6,8,.7) 18%, transparent 50%), linear-gradient(180deg, rgba(6,6,8,.55), transparent 22%); }
+.slot { min-height: 1px; }
