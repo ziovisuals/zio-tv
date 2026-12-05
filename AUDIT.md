@@ -18,9 +18,9 @@ Code relu en entier, puis chaque écran testé dans le navigateur avec un faux a
 ## À faire ensuite, par intérêt
 
 ### Gros apports
-1. **Guide TV (grille)** : toutes les chaînes d'une catégorie avec les programmes des prochaines heures. L'abonnement Xtream le fournit déjà (`get_short_epg` / `xmltv.php`).
-2. **Replay (catch-up)** : beaucoup de chaînes Xtream gardent 1 à 7 jours (`tv_archive`). Revoir un match ou un JT depuis le guide.
-3. **Matchs sur l'accueil** : une rangée « En direct maintenant » avec les matchs en cours dont la chaîne est dans l'abonnement, plus un **rappel** (« Le match commence dans 5 min — OK pour y aller »).
+1. ✅ *Fait en 1.16* — **Guide TV (grille)** : toutes les chaînes d'une catégorie avec les programmes des prochaines heures. L'abonnement Xtream le fournit déjà (`get_short_epg` / `xmltv.php`).
+2. ✅ *Fait en 1.16* — **Replay (catch-up)** : beaucoup de chaînes Xtream gardent 1 à 7 jours (`tv_archive`). Revoir un match ou un JT depuis le guide.
+3. ✅ *Fait en 1.16* — **Matchs sur l'accueil** : une rangée « En direct maintenant » avec les matchs en cours dont la chaîne est dans l'abonnement, plus un **rappel** (« Le match commence dans 5 min — OK pour y aller »).
 4. **Masquer des catégories** et **code parental** : cacher les catégories inutiles (pays, adultes) dans Direct / Films / Séries et sur l'accueil.
 
 ### Confort

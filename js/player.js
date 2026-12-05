@@ -72,7 +72,7 @@ var Player = (function () {
     idx = Math.max(0, list.findIndex(function (x) { return x.key === it.key; }));
     $('player').classList.remove('hidden');
     $('tabbar').classList.add('tucked');
-    Nav.push(onKey);
+    Nav.pop(onKey); Nav.push(onKey);
     if (!watchdog) watchdog = setInterval(tick, 1000);
     if (!saveTimer) saveTimer = setInterval(saveProgress, 10000);
     load(list[idx]);
@@ -207,7 +207,7 @@ var Player = (function () {
     if (ev === 'error' && engineName === 'natif') fail('erreur média ' + (video.error && video.error.code));
     if (ev === 'ended') {
       if (item.type === 'live') return fail('fin de flux inattendue');
-      Store.saveProgress(item, 0, video.duration || 0);
+      if (item.type !== 'replay') Store.saveProgress(item, 0, video.duration || 0);
       if (item.type === 'episode' && idx < list.length - 1) { idx++; load(list[idx]); } else P.close();
     }
     if (ev === 'loadedmetadata') applyTrackPrefs();
@@ -439,7 +439,7 @@ var Player = (function () {
   function paintInfo() {
     var live = item.type === 'live';
     $('p-title').textContent = item.name;
-    $('p-sub').textContent = live ? (item.group || 'Direct') : item.type === 'episode' ? (item.seriesName || 'Série') : 'Film';
+    $('p-sub').textContent = live ? (item.group || 'Direct') : item.type === 'episode' ? (item.seriesName || 'Série') : item.type === 'replay' ? 'Replay · ' + (item.channel || '') : 'Film';
     $('p-logo').innerHTML = ''; $('p-logo').style.backgroundImage = '';
     if (item.logo) { $('p-logo').style.backgroundImage = 'url("' + item.logo.replace(/"/g, '%22') + '")'; $('p-logo').innerHTML = '&nbsp;'; }
     $('p-live').classList.toggle('hidden', !live);
@@ -492,12 +492,12 @@ var Player = (function () {
   }
 
   function resumePos() {
-    if (item.type === 'live') return 0;
+    if (item.type === 'live' || item.type === 'replay') return 0;
     var h = Store.progress(item.key);
     return h && h.pos > 15 ? h.pos : 0;
   }
   function saveProgress() {
-    if (!item || item.type === 'live' || !playingOnce) return;
+    if (!item || item.type === 'live' || item.type === 'replay' || !playingOnce) return;
     if (isFinite(video.duration) && video.currentTime > 5) Store.saveProgress(item, video.currentTime, video.duration);
   }
 

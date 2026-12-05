@@ -103,8 +103,8 @@ var Nav = (function () {
       var c = el.getBoundingClientRect(), ex = c.left + c.width / 2, ey = c.top + c.height / 2, major, minor;
       if (dir === 'right') { if (c.left < r.right - 4 && ex <= cx + 4) return; var ov = overlap(r.top, r.bottom, c.top, c.bottom); if (!ov && (fromBar || el.closest('#tabbar'))) return; major = c.left - r.right; minor = ov ? 0 : Math.abs(ey - cy); }
       if (dir === 'left') { if (c.right > r.left + 4 && ex >= cx - 4) return; var ov = overlap(r.top, r.bottom, c.top, c.bottom); if (!ov && (fromBar || el.closest('#tabbar'))) return; major = r.left - c.right; minor = ov ? 0 : Math.abs(ey - cy); }
-      if (dir === 'down') { if (c.top < r.bottom - 4 && ey <= cy + 4) return; major = c.top - r.bottom; minor = overlap(r.left, r.right, c.left, c.right) ? 0 : Math.abs(ex - cx); }
-      if (dir === 'up') { if (c.bottom > r.top + 4 && ey >= cy - 4) return; major = r.top - c.bottom; minor = overlap(r.left, r.right, c.left, c.right) ? 0 : Math.abs(ex - cx); }
+      if (dir === 'down') { if (c.top < r.bottom - 4 && ey <= cy + 4) return; major = c.top - r.bottom; minor = overlap(r.left, r.right, c.left, c.right) ? Math.abs(ex - cx) * 0.02 : Math.abs(ex - cx); }
+      if (dir === 'up') { if (c.bottom > r.top + 4 && ey >= cy - 4) return; major = r.top - c.bottom; minor = overlap(r.left, r.right, c.left, c.right) ? Math.abs(ex - cx) * 0.02 : Math.abs(ex - cx); }
       var score = Math.max(major, 0) + minor * 2.5;
       if (score < bestScore) { bestScore = score; best = el; }
     }); };

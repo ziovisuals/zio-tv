@@ -136,3 +136,9 @@ Les identifiants, les favoris et l'historique restent dans le navigateur (localS
 - Épisode relancé depuis Reprendre : la suite s'enchaîne. Fiche série : « Épisode suivant » quand le dernier est fini.
 - Fiche film : « Se termine à … » et rangée « Dans la même catégorie ». Lecteur : heure de fin.
 - Recherche mieux classée, badges « EN DIRECT » des Matchs mis à jour chaque minute.
+
+## 1.16 — Guide TV, replay, matchs sur l'accueil
+
+- Onglet **Guide** : grille des programmes (2 h avant, 6 h après) par catégorie ou favoris, ligne rouge = maintenant. OK sur une émission en cours = la chaîne ; sur une émission passée marquée ⟲ = le **replay** (chaînes avec archive Xtream).
+- Accueil : rangée **Matchs en direct** (ou à venir dans les 3 h), seulement ceux dont la chaîne est dans l'abonnement.
+- Matchs : bouton rouge (ou F) = **rappel**. Au coup d'envoi, un bandeau « OK pour y aller » apparaît, même pendant un film.

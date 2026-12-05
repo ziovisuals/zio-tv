@@ -205,7 +205,8 @@ var Sources = (function () {
   // Fiches Xtream -> éléments de l'app.
   var MAP = {
     live: function (c, g) { return { key: 'l:' + c.stream_id, type: 'live', name: c.name, logo: c.stream_icon || '', group: g,
-      xid: c.stream_id, epgId: c.epg_channel_id || '', urls: [xtUrl('live', c.stream_id, 'm3u8'), xtUrl('live', c.stream_id, 'ts')] }; },
+      xid: c.stream_id, epgId: c.epg_channel_id || '', archive: +c.tv_archive ? (+c.tv_archive_duration || 1) : 0,
+      urls: [xtUrl('live', c.stream_id, 'm3u8'), xtUrl('live', c.stream_id, 'ts')] }; },
     movies: function (m, g) { return { key: 'm:' + m.stream_id, type: 'movie', name: m.name, poster: m.stream_icon || '', group: g,
       xid: m.stream_id, ext: m.container_extension || 'mp4', rating: m.rating, added: +m.added || 0,
       urls: [xtUrl('movie', m.stream_id, m.container_extension || 'mp4')] }; },
@@ -333,6 +334,33 @@ var Sources = (function () {
         return { title: b64(e.title), desc: b64(e.description), start: +e.start_timestamp * 1000, end: +e.stop_timestamp * 1000 };
       });
     }).catch(function () { return []; });
+  };
+
+  // Programme de la journée d'une chaîne (Xtream), avec ce qui est disponible en replay. Gardé 15 min.
+  var epgMem = {};
+  S.epgDay = function (item) {
+    if (!S.xt || !item.xid || item.type !== 'live') return Promise.resolve([]);
+    var m = epgMem[item.xid];
+    if (m && Date.now() - m.t < 900000) return m.p;
+    var p = xtApi('get_simple_data_table', { stream_id: item.xid }).then(function (r) {
+      return asArr(r && r.epg_listings).map(function (e) {
+        return { title: b64(e.title), desc: b64(e.description), start: +e.start_timestamp * 1000, end: +e.stop_timestamp * 1000,
+          at: String(e.start || ''), archive: String(e.has_archive) === '1' };
+      }).filter(function (e) { return e.end > e.start; }).sort(function (a, b) { return a.start - b.start; });
+    }).catch(function () { return []; });
+    epgMem[item.xid] = { t: Date.now(), p: p };
+    return p;
+  };
+  // Replay d'une émission passée : lien « timeshift » du serveur (heure de début telle que le serveur l'écrit).
+  S.replay = function (ch, prog) {
+    var x = S.xt, mins = Math.max(1, Math.ceil((prog.end - prog.start) / 60000));
+    var at = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})/.exec(prog.at);
+    var pad = function (n) { return ('0' + n).slice(-2); }, d = new Date(prog.start);
+    var stamp = at ? at[1] + ':' + at[2] + '-' + at[3] : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ':' + pad(d.getHours()) + '-' + pad(d.getMinutes());
+    var u = encodeURIComponent(x.user), pw = encodeURIComponent(x.pass);
+    return { key: 'r:' + ch.xid + ':' + prog.start, type: 'replay', name: prog.title, channel: ch.name, logo: ch.logo, group: ch.group, plot: prog.desc,
+      urls: [x.base + '/timeshift/' + u + '/' + pw + '/' + mins + '/' + stamp + '/' + ch.xid + '.ts',
+        x.base + '/streaming/timeshift.php?username=' + u + '&password=' + pw + '&stream=' + ch.xid + '&start=' + stamp + '&duration=' + mins] };
   };
 
   // ---------- Démo (flux de test publics) ----------

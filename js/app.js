@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.15.0';
+  var VERSION = '1.16.0';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -24,6 +24,7 @@ var App = (function () {
     document.querySelectorAll('.tab').forEach(function (t) { t.addEventListener('click', function () { A.go(t.dataset.tab, true); }); });
     main.addEventListener('scroll', function () { tuck(); if (A.moreCheck) A.moreCheck(); });
     clock(); setInterval(clock, 15000);
+    setInterval(checkReminders, 20000); setTimeout(checkReminders, 4000);
     var introDone = new Promise(function (r) { setTimeout(r, 2300); });
     Sources.detectProxy().then(function () { return loadSource(Store.source(), splashStatus); })
       .then(function () {
@@ -78,7 +79,7 @@ var App = (function () {
     var y = main.scrollTop;
     main.innerHTML = ''; A.moreCheck = null;
     if (!keepFocus) { main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter'); }
-    ({ home: home, live: live, sport: sport, movies: function () { catalog('movies'); }, series: function () { catalog('series'); }, mylist: mylist, search: search, settings: settings }[A.tab] || home)();
+    ({ home: home, live: live, guide: guide, sport: sport, movies: function () { catalog('movies'); }, series: function () { catalog('series'); }, mylist: mylist, search: search, settings: settings }[A.tab] || home)();
     if (keepFocus) {
       main.scrollTop = y;
       var el = key && main.querySelector('[data-key="' + CSS.escape(key) + '"]');
@@ -115,6 +116,7 @@ var App = (function () {
       return;
     }
     tuck();
+    if (el._g) return guideFocus(el);
     var it = UI.items.get(el);
     if (it) UI.ambient(it);
     if (it && it.type === 'live') nowOnCard(el, it);
@@ -135,6 +137,7 @@ var App = (function () {
 
   function onAction(a) {
     if (a === 'search') { A.go('search'); var i = main.querySelector('input'); if (i) { Nav.focus(i); i.focus(); } return; }
+    if ((a === 'fav' || a === 'red') && Nav.current && Nav.current._m) return toggleReminder(Nav.current._m, Nav.current);
     if (a === 'fav' || a === 'red') {
       var it = Nav.current && UI.items.get(Nav.current);
       if (!it) return;
@@ -188,6 +191,7 @@ var App = (function () {
     if (featured.length < 3) featured = featured.concat(L.movies.slice(0, 3)).concat(L.live.slice(0, 3));
     featured = dedupe(featured).slice(0, 6);
     if (featured.length) main.appendChild(UI.hero(featured, function (it) { (it.type === 'series' ? showDetail : open())(it); }, showDetail));
+    var mSlot = UI.el('div', 'slot'), mTok = A.homeToken = {}; main.appendChild(mSlot); setTimeout(function () { homeMatches(mSlot, mTok); }, 600);
 
     if (resume.length) main.appendChild(UI.row('Reprendre', resume, 'wide', function (it) { open()(it); }, { sub: function (it) { var h = Store.progress(it.key); return h && h.dur ? Math.round((h.dur - h.pos) / 60) + ' min restantes' : ''; } }));
     if (recentLive.length) main.appendChild(UI.row('Chaînes récentes', resolveLive(recentLive), 'square', open(L.live)));
@@ -214,7 +218,7 @@ var App = (function () {
     var inL = function (kind) { var lg = A.lang(kind); return function (g) { return lg === '__all' || Sources.langOf(g.name) === lg; }; };
     var lbl = function (kind, name) { return A.lang(kind) === '__all' ? name : Sources.shortGroup(name); };
     var slot = function () { var d = UI.el('div', 'slot'); main.appendChild(d); return d; };
-    var heroSlot = slot();
+    var heroSlot = slot(), matchSlot = slot();
     if (resume.length) main.appendChild(UI.row('Reprendre', resume, 'wide', function (it) { open()(it); }, { sub: function (it) { var h = Store.progress(it.key); return h && h.dur ? Math.round((h.dur - h.pos) / 60) + ' min restantes' : ''; } }));
     if (recentLive.length) main.appendChild(UI.row('Chaînes récentes', recentLive, 'square', open(recentLive)));
     if (favs.length) main.appendChild(UI.row('Ma liste', favs, 'poster', open()));
@@ -246,6 +250,7 @@ var App = (function () {
         featured = featured || [];
         if (featured.length) heroSlot.replaceWith(UI.hero(featured, function (it) { (it.type === 'series' ? showDetail : open())(it); }, showDetail)); else heroSlot.remove();
         if (!main.querySelector('.card, .hero')) main.appendChild(UI.el('div', 'empty', 'Rien à afficher pour cette langue. Choisis-en une autre dans <b>Direct</b>, <b>Films</b> ou <b>Séries</b>.'));
+        setTimeout(function () { homeMatches(matchSlot, token); }, 600);
       });
     });
     return A.pending;
@@ -369,6 +374,102 @@ var App = (function () {
     lay.appendChild(side); lay.appendChild(grid); main.appendChild(lay);
   }
 
+  // ---------- Guide TV et replay (Xtream) ----------
+  var GPX = 0.45; // rem par minute : 30 min = 13,5 rem
+  function hm(t) { return new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
+  function guide() {
+    main.appendChild(UI.el('h1', 'page-title', 'Guide TV'));
+    if (!Sources.xt) { main.appendChild(UI.el('div', 'empty', 'Le guide et le replay viennent d’un compte Xtream : ajoute-le dans <b>Réglages</b>.')); return; }
+    var lang = A.lang('live');
+    var groups = Sources.lib.liveGroups.filter(function (g) { return lang === '__all' || Sources.langOf(g.name) === lang; });
+    var favs = Store.favs().filter(function (f) { return f.type === 'live'; });
+    var entries = (favs.length ? [{ id: '__fav', name: '★ Favoris' }] : []).concat(groups.slice(0, 120).map(function (g) { return { id: g.name, name: lang === '__all' ? g.name : Sources.shortGroup(g.name) }; }));
+    if (!entries.length) { main.appendChild(UI.el('div', 'empty', 'Aucune catégorie de chaînes.')); return; }
+    if (!entries.some(function (e) { return e.id === A.guideSel; })) A.guideSel = entries[0].id;
+    var bar = UI.el('div', 'langbar g-cats'); bar.setAttribute('data-group', 'guide-cats');
+    entries.forEach(function (e) {
+      var b = UI.el('button', 'chip focusable' + (e.id === A.guideSel ? ' on' : ''), esc(e.name));
+      b.onclick = function () { A.guideSel = e.id; bar.querySelectorAll('.chip').forEach(function (x) { x.classList.toggle('on', x === b); }); draw(); };
+      bar.appendChild(b);
+    });
+    var info = UI.el('div', 'g-info', '<b>Choisis une émission</b><span>OK sur une émission en cours : la chaîne · passée avec ⟲ : le replay</span>');
+    var box = UI.el('div', 'guide'); box.setAttribute('data-group', 'guide');
+    main.appendChild(bar); main.appendChild(info); main.appendChild(box);
+    A.guideInfo = info;
+    var token;
+    function draw() {
+      var tk = token = {};
+      box.innerHTML = '<div class="more">Chargement du programme…</div>';
+      var chans = A.guideSel === '__fav' ? Promise.resolve(resolveLive(favs)) : Sources.group('live', A.guideSel);
+      chans.then(function (list) {
+        if (token !== tk || !document.body.contains(box)) return;
+        list = list.slice(0, 40);
+        var now = Date.now(), t0 = Math.floor((now - 2 * 3600000) / 1800000) * 1800000, t1 = t0 + 8 * 3600000, W = (t1 - t0) / 60000 * GPX;
+        box.innerHTML = '';
+        var head = UI.el('div', 'g-row g-head'), ruler = UI.el('div', 'g-line'); ruler.style.width = W + 'rem';
+        head.appendChild(UI.el('div', 'g-ch', ''));
+        for (var t = t0; t < t1; t += 1800000) { var lab = UI.el('span', '', hm(t)); lab.style.left = (t - t0) / 60000 * GPX + 'rem'; ruler.appendChild(lab); }
+        head.appendChild(ruler); box.appendChild(head);
+        var lines = list.map(function (ch, n) {
+          var row = UI.el('div', 'g-row'), cell = UI.el('button', 'g-ch focusable', (ch.logo ? '<img src="' + esc(ch.logo) + '" onerror="this.remove()">' : '') + '<span>' + esc(UI.name(ch)) + '</span>' + (ch.archive ? '<i title="Replay">⟲</i>' : ''));
+          cell._g = { ch: ch }; cell.onclick = function () { Player.open(ch, list); };
+          var line = UI.el('div', 'g-line'); line.style.width = W + 'rem';
+          var nowBar = UI.el('div', 'g-now'); nowBar.style.left = (now - t0) / 60000 * GPX + 'rem'; line.appendChild(nowBar);
+          row.appendChild(cell); row.appendChild(line); box.appendChild(row);
+          return { ch: ch, line: line };
+        });
+        var rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+        box.scrollLeft = Math.max(0, ((now - t0) / 60000 - 40) * GPX * rem);
+        if (!Nav.current || !document.body.contains(Nav.current)) { var c0 = box.querySelector('.g-ch.focusable'); if (c0) Nav.focus(c0); }
+        // Programme chargé 4 chaînes à la fois, dans l'ordre d'affichage.
+        var k = 0;
+        function next() {
+          if (token !== tk || k >= lines.length) return;
+          var L = lines[k++];
+          Sources.epgDay(L.ch).then(function (ep) { if (token === tk) paintLine(L, ep, t0, t1, list); next(); });
+        }
+        for (var c = 0; c < 4; c++) next();
+      }, function (e) { if (token === tk) box.innerHTML = '<div class="more">Catégorie indisponible : ' + esc(e.message) + '</div>'; });
+    }
+    draw();
+  }
+  function paintLine(L, ep, t0, t1, list) {
+    var now = Date.now(), shown = ep.filter(function (p) { return p.end > t0 && p.start < t1; });
+    if (!shown.length) shown = [{ title: 'Pas de programme', start: Math.max(t0, now - 1800000), end: Math.min(t1, now + 7200000), none: true }];
+    var frag = document.createDocumentFragment();
+    shown.forEach(function (p) {
+      var a = Math.max(p.start, t0), b = Math.min(p.end, t1);
+      var cls = p.none ? 'none' : p.end <= now ? (p.archive && L.ch.archive ? 'past rp' : 'past') : p.start <= now ? 'cur' : 'fut';
+      var el = UI.el('button', 'g-prog focusable ' + cls, '<b>' + esc(p.title) + '</b><small>' + hm(p.start) + '</small>');
+      el.style.left = (a - t0) / 60000 * GPX + 'rem'; el.style.width = Math.max(1.2, (b - a) / 60000 * GPX - 0.25) + 'rem';
+      el._g = { ch: L.ch, p: p };
+      el.onclick = function () {
+        if (p.none || (p.start <= Date.now() && p.end > Date.now())) return Player.open(L.ch, list);
+        if (p.end <= Date.now()) {
+          if (p.archive && L.ch.archive) return Player.open(Sources.replay(L.ch, p), [Sources.replay(L.ch, p)]);
+          return UI.toast('Pas de replay pour cette émission');
+        }
+        UI.toast('« ' + p.title + ' » commence à ' + hm(p.start));
+      };
+      frag.appendChild(el);
+    });
+    L.line.appendChild(frag);
+  }
+  function guideFocus(el) {
+    var g = el._g, info = A.guideInfo; if (!info || !document.body.contains(info)) return;
+    // La colonne des chaînes reste collée à gauche : l'émission choisie ne doit pas passer dessous.
+    var box = el.closest('.guide');
+    if (box && el.classList.contains('g-prog')) {
+      var cw = box.querySelector('.g-ch').getBoundingClientRect().width, br = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+      if (r.left < br.left + cw + 8) box.scrollLeft -= br.left + cw + 8 - r.left;
+      else if (r.left > br.right - 200) box.scrollLeft += r.left - (br.right - 200) + 120;
+    }
+    if (!g.p) { info.innerHTML = '<b>' + esc(UI.name(g.ch)) + '</b><span>OK pour regarder la chaîne' + (g.ch.archive ? ' · replay sur ' + g.ch.archive + ' jour' + (g.ch.archive > 1 ? 's' : '') : '') + '</span>'; return; }
+    var p = g.p, now = Date.now();
+    var state = p.none ? '' : p.end <= now ? (p.archive && g.ch.archive ? '<em class="rp">⟲ Replay disponible · OK pour le lancer</em>' : '<em>Terminé</em>') : p.start <= now ? '<em class="cur">En cours · encore ' + Math.round((p.end - now) / 60000) + ' min</em>' : '<em>Dans ' + Math.round((p.start - now) / 60000) + ' min</em>';
+    info.innerHTML = '<b>' + esc(p.title) + '</b><span>' + esc(UI.name(g.ch)) + (p.none ? '' : ' · ' + hm(p.start) + '–' + hm(p.end)) + '</span>' + state + (p.desc ? '<p>' + esc(p.desc) + '</p>' : '');
+  }
+
   // ---------- Matchs à la TV (programme footao.tv) ----------
   function matchTime(m) { return new Date(m.start).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
   function dayLabel(t) {
@@ -388,6 +489,7 @@ var App = (function () {
   };
   function sport() {
     main.appendChild(UI.el('h1', 'page-title', 'Matchs à la TV'));
+    main.appendChild(UI.el('p', 'page-hint', 'OK : lancer le match · bouton rouge (ou F) : rappel au coup d’envoi'));
     var box = UI.el('div', 'matches'); box.innerHTML = '<div class="empty">Chargement du programme…</div>'; main.appendChild(box);
     var token = A.sportToken = {};
     Sport.load().then(function (list) {
@@ -401,7 +503,7 @@ var App = (function () {
         var dl = dayLabel(m.start);
         if (dl !== day) { day = dl; box.appendChild(UI.el('h2', 'match-day', esc(dl))); grp = UI.el('div', 'match-list'); grp.setAttribute('data-group', 'matches:' + dl); box.appendChild(grp); }
         var live = Sport.isLive(m, now);
-        var b = UI.el('button', 'match focusable' + (live ? ' live' : ''));
+        var b = UI.el('button', 'match focusable' + (live ? ' live' : '') + (reminders()[m.key] ? ' remind' : ''));
         b.innerHTML = '<span class="m-time">' + (live ? '<i>EN DIRECT</i>' : matchTime(m)) + '</span>' +
           '<span class="m-teams"><b>' + esc(m.home) + '</b>' + (m.away ? '<em>contre</em><b>' + esc(m.away) + '</b>' : '') + (m.comp ? '<small>' + esc(m.comp) + '</small>' : '') + '</span>' +
           '<span class="m-chans">' + m.channels.map(function (c) { return '<span class="m-ch" data-ch="' + esc(c) + '">' + esc(c) + '</span>'; }).join('') + '</span>';
@@ -428,6 +530,68 @@ var App = (function () {
         });
       });
     }, function (e) { if (document.body.contains(box)) box.innerHTML = '<div class="empty">Programme indisponible (' + esc(e.message) + ').</div>'; });
+  }
+
+  // ---------- Matchs sur l'accueil et rappels ----------
+  // Rangée « Matchs en direct » (sinon « Matchs à venir » dans les 3 h) : seulement ceux dont la chaîne est dans l'abonnement.
+  function homeMatches(slot, token) {
+    if (!document.body.contains(slot)) return;
+    Sport.load().then(function (list) {
+      var now = Date.now(), title = 'Matchs en direct';
+      var pick = list.filter(function (m) { return m.channels.length && Sport.isLive(m, now); });
+      if (!pick.length) { title = 'Matchs à venir'; pick = list.filter(function (m) { return m.channels.length && !m.done && m.start > now && m.start < now + 3 * 3600000; }); }
+      return Promise.all(pick.slice(0, 40).map(function (m) {
+        return Promise.all(m.channels.map(function (c) { return Sport.find(c); })).then(function (f) { return { m: m, ch: f.filter(Boolean)[0] }; });
+      })).then(function (r) { return { title: title, r: r.filter(function (x) { return x.ch; }).slice(0, 14) }; });
+    }).then(function (res) {
+      if (A.homeToken !== token || !document.body.contains(slot)) return;
+      if (!res.r.length) return slot.remove();
+      var sec = UI.el('section', 'row'); sec.appendChild(UI.el('h2', 'row-title', esc(res.title) + ' <small>' + res.r.length + '</small>'));
+      var shelf = UI.el('div', 'shelf'); shelf.setAttribute('data-group', 'row:matches');
+      res.r.forEach(function (x) { shelf.appendChild(matchCard(x.m, x.ch)); });
+      sec.appendChild(shelf); slot.replaceWith(sec);
+    }).catch(function () { slot.remove(); });
+  }
+  function matchCard(m, ch) {
+    var live = Sport.isLive(m);
+    var b = UI.el('button', 'mcard focusable' + (live ? ' live' : '') + (reminders()[m.key] ? ' remind' : ''));
+    b.innerHTML = '<span class="mc-top">' + (live ? '<i>EN DIRECT</i>' : matchTime(m)) + (m.comp ? '<small>' + esc(m.comp) + '</small>' : '') + '</span>' +
+      '<b>' + esc(m.home) + '</b>' + (m.away ? '<b>' + esc(m.away) + '</b>' : '') +
+      '<span class="mc-ch">' + (ch.logo ? '<img src="' + esc(ch.logo) + '" onerror="this.remove()">' : '') + esc(UI.name(ch)) + '</span>';
+    b._m = m; b.onclick = function () { A.playMatch(m); };
+    return b;
+  }
+  function reminders() { return Store.prefs().reminders || {}; }
+  function toggleReminder(m, el) {
+    if (m.start <= Date.now()) return A.playMatch(m);
+    var r = Object.assign({}, reminders());
+    if (r[m.key]) { delete r[m.key]; UI.toast('Rappel retiré'); }
+    else { r[m.key] = { key: m.key, start: m.start, home: m.home, away: m.away, title: m.title, channels: m.channels }; UI.toast('Rappel : on te prévient au coup d’envoi (' + matchTime(m) + ')'); }
+    Store.setPref('reminders', r);
+    if (el) el.classList.toggle('remind', !!r[m.key]);
+  }
+  // Toutes les 20 s : un match avec rappel commence -> bandeau « OK pour y aller ».
+  function checkReminders() {
+    var r = reminders(), now = Date.now(), changed = false;
+    Object.keys(r).forEach(function (k) {
+      var m = r[k]; if (m.start - 60000 > now) return;
+      delete r[k]; changed = true;
+      if (now < m.start + 30 * 60000) remindBanner(m);
+    });
+    if (changed) Store.setPref('reminders', r);
+  }
+  function remindBanner(m) {
+    var el = $('remind'); if (!el) { el = UI.el('div', 'remind-banner hidden'); el.id = 'remind'; document.body.appendChild(el); }
+    el.innerHTML = '<b>Ça commence</b><span>' + esc(m.home + (m.away ? ' – ' + m.away : '')) + '</span><small>OK pour y aller · Retour pour ignorer</small>';
+    el.classList.remove('hidden');
+    var done = function () { el.classList.add('hidden'); Nav.pop(layer); clearTimeout(t); };
+    var layer = function (a) {
+      if (a === 'ok') { done(); A.playMatch(m); return true; }
+      if (a === 'back') { done(); return true; }
+      return false;
+    };
+    Nav.push(layer);
+    var t = setTimeout(done, 25000);
   }
 
   // ---------- Ma liste ----------

@@ -419,3 +419,53 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 .match.focused .m-ch { background: rgba(0,0,0,.08); color: #000; }
 .match.focused .m-ch.ok { background: #000; color: #fff; }
 .match.over { opacity: .45; }
+
+/* ---------- Guide TV ---------- */
+.g-info { margin: 0 var(--pad) 1.2rem; min-height: 7.5rem; display: flex; flex-direction: column; gap: .35rem; }
+.g-info b { font-size: 1.7rem; font-weight: 700; }
+.g-info span { color: var(--faint); font-size: 1.1rem; }
+.g-info em { font-style: normal; font-size: 1.05rem; font-weight: 600; color: rgba(245,245,247,.6); }
+.g-info em.rp { color: #ffd166; } .g-info em.cur { color: #ff5a5f; }
+.g-info p { color: rgba(245,245,247,.7); font-size: 1.05rem; max-width: 70rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.guide { overflow-x: auto; overflow-y: visible; margin: 0 var(--pad) 3rem; scrollbar-width: none; border-radius: 1rem; }
+.guide::-webkit-scrollbar { display: none; }
+.g-row { display: flex; height: 4.6rem; margin-bottom: .35rem; width: max-content; }
+.g-head { height: 2rem; margin-bottom: .5rem; }
+.g-ch { position: sticky; left: 0; z-index: 2; flex: 0 0 16rem; width: 16rem; display: flex; align-items: center; gap: .7rem; padding: 0 1rem;
+  background: #141418; border-radius: .7rem; margin-right: .35rem; font-size: 1.05rem; font-weight: 600; text-align: left; color: var(--text); overflow: hidden; }
+.g-head .g-ch { background: var(--bg); }
+.g-ch img { width: 3.2rem; height: 2.4rem; object-fit: contain; flex: 0 0 auto; }
+.g-ch span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-ch i { font-style: normal; color: #ffd166; margin-left: auto; }
+.g-ch.focused { background: #fff; color: #000; }
+.g-line { position: relative; height: 100%; flex: 0 0 auto; }
+.g-head .g-line span { position: absolute; top: .2rem; font-size: .95rem; color: var(--faint); }
+.g-now { position: absolute; top: 0; bottom: 0; width: 2px; background: #ff5a5f; z-index: 1; pointer-events: none; }
+.g-prog { position: absolute; top: 0; height: 100%; border-radius: .6rem; padding: .5rem .8rem; text-align: left; overflow: hidden; color: var(--text);
+  background: #1c1c22; display: flex; flex-direction: column; justify-content: center; gap: .15rem; }
+.g-prog b { font-size: 1rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-prog small { font-size: .85rem; color: var(--faint); }
+.g-prog.cur { background: #2a2a33; }
+.g-prog.past { opacity: .5; }
+.g-prog.rp { opacity: .85; box-shadow: inset 3px 0 0 #ffd166; }
+.g-prog.none { background: #141418; color: var(--faint); }
+.g-prog.focused { background: #fff; color: #000; opacity: 1; z-index: 3; }
+.g-prog.focused small { color: rgba(0,0,0,.55); }
+
+/* ---------- Matchs : accueil, rappels ---------- */
+.page-hint { padding: 0 var(--pad); margin: -1.2rem 0 1.4rem; color: var(--faint); font-size: 1.05rem; }
+.mcard { flex: 0 0 auto; width: 19rem; height: 11rem; border-radius: 1rem; padding: 1rem 1.2rem; display: flex; flex-direction: column; gap: .2rem; text-align: left;
+  color: var(--text); background: linear-gradient(160deg, #1d2a22, #121417 70%); position: relative; transition: transform .2s var(--ease), background .2s; }
+.mcard .mc-top { display: flex; align-items: center; gap: .6rem; font-size: .95rem; color: var(--faint); margin-bottom: .3rem; white-space: nowrap; overflow: hidden; }
+.mcard .mc-top i { font-style: normal; font-weight: 700; font-size: .8rem; color: #fff; background: #ff3b30; padding: .15rem .5rem; border-radius: .35rem; }
+.mcard .mc-top small { overflow: hidden; text-overflow: ellipsis; }
+.mcard b { font-size: 1.25rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mcard .mc-ch { margin-top: auto; display: flex; align-items: center; gap: .5rem; font-size: .95rem; color: rgba(245,245,247,.7); white-space: nowrap; overflow: hidden; }
+.mcard .mc-ch img { height: 1.5rem; max-width: 3rem; object-fit: contain; }
+.mcard.focused { background: #fff; color: #000; transform: scale(1.07); box-shadow: var(--lift); }
+.mcard.focused .mc-top, .mcard.focused .mc-ch { color: rgba(0,0,0,.6); }
+.mcard.remind::after, .match.remind .m-time::after { content: '🔔'; font-size: .9rem; margin-left: .4rem; }
+.mcard.remind::after { position: absolute; top: .8rem; right: 1rem; }
+.remind-banner { position: fixed; z-index: 90; left: 50%; bottom: 3rem; transform: translateX(-50%); display: flex; align-items: center; gap: 1.2rem;
+  padding: 1.1rem 1.8rem; border-radius: 1.2rem; background: #fff; color: #000; box-shadow: 0 1.5rem 4rem rgba(0,0,0,.6); font-size: 1.2rem; animation: fadeIn .35s var(--ease); }
+.remind-banner b { color: #ff3b30; } .remind-banner small { color: rgba(0,0,0,.55); }
