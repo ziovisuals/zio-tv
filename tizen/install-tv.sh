@@ -85,7 +85,9 @@ rm -f "$BUILD"/*.wgt
 "$TIZEN" package -t wgt -s "$PROFILE" -- "$BUILD"
 WGT="$(ls "$BUILD"/*.wgt 2>/dev/null | head -1)"
 [ -n "$WGT" ] || stop "Le paquet .wgt n'a pas été créé"
-cp "$WGT" "$ROOT/build/ZioTV.wgt"
+# Nom sans espace : la TV refuse d'installer un paquet dont le nom contient un espace.
+mkdir -p "$ROOT/build/wgt"; rm -f "$ROOT/build/wgt"/*.wgt
+cp "$WGT" "$ROOT/build/wgt/ZioTV.wgt"; cp "$WGT" "$ROOT/build/ZioTV.wgt"
 echo "  ok : build/ZioTV.wgt"
 
 # ---------- 3. Installation ----------
@@ -96,7 +98,7 @@ SERIAL="$("$SDB" devices | awk -v ip="$TV_IP" 'index($1, ip) == 1 {print $1; exi
 [ -n "$SERIAL" ] || stop "TV introuvable. Vérifie : même Wi-Fi, mode développeur activé avec l'IP de ce Mac, TV redémarrée."
 
 etape "Installation sur la TV"
-"$TIZEN" install -n "$(basename "$WGT")" -s "$SERIAL" -- "$BUILD"
+"$TIZEN" install -n ZioTV.wgt -s "$SERIAL" -- "$ROOT/build/wgt" | tee /dev/stderr | grep -q "successfully installed" || stop "L'installation a échoué (voir le message ci-dessus)."
 
 etape "Lancement de Zio TV"
 "$TIZEN" run -p "$APP_ID" -s "$SERIAL" || echo "  (lance-la depuis le menu Apps de la TV)"
