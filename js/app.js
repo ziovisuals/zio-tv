@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.13.0';
+  var VERSION = '1.13.1';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -217,12 +217,36 @@ var App = (function () {
       if (A.homeToken !== token) return;
       var pool = [].concat.apply([], lists).filter(function (x) { return x.type !== 'live' && (x.backdrop || x.poster); })
         .sort(function (a, b) { return (b.added || 0) - (a.added || 0); });
-      var featured = dedupe(resume.slice(0, 2).concat(pool.slice(0, 6))).slice(0, 6);
-      if (!featured.length) featured = recentLive.slice(0, 3);
-      if (featured.length) heroSlot.replaceWith(UI.hero(featured, function (it) { (it.type === 'series' ? showDetail : open())(it); }, showDetail)); else heroSlot.remove();
-      if (!main.querySelector('.card, .hero')) main.appendChild(UI.el('div', 'empty', 'Rien à afficher pour cette langue. Choisis-en une autre dans <b>Direct</b>, <b>Films</b> ou <b>Séries</b>.'));
+      var cands = dedupe(resume.slice(0, 3).concat(pool.slice(0, 14)));
+      // Le Top Shelf n'affiche que de vraies images horizontales (au plus 2,5 s d'attente).
+      var timeout = new Promise(function (r) { setTimeout(function () { r(null); }, 2500); });
+      return Promise.race([pickHero(cands, 6), timeout.then(function () { return heroPicked; })]).then(function (featured) {
+        if (A.homeToken !== token) return;
+        featured = featured || [];
+        if (featured.length) heroSlot.replaceWith(UI.hero(featured, function (it) { (it.type === 'series' ? showDetail : open())(it); }, showDetail)); else heroSlot.remove();
+        if (!main.querySelector('.card, .hero')) main.appendChild(UI.el('div', 'empty', 'Rien à afficher pour cette langue. Choisis-en une autre dans <b>Direct</b>, <b>Films</b> ou <b>Séries</b>.'));
+      });
     });
     return A.pending;
+  }
+
+  // Garde les éléments dont l'image de fond est vraiment horizontale (fiche du film demandée si besoin).
+  var wideMemo = {}, heroPicked = [];
+  function isWide(url) {
+    if (!url) return Promise.resolve(false);
+    if (url in wideMemo) return wideMemo[url];
+    return (wideMemo[url] = new Promise(function (res) {
+      var im = new Image(); im.onload = function () { res(im.naturalWidth > im.naturalHeight * 1.3); }; im.onerror = function () { res(false); };
+      im.src = UI.sized(url, 'w300');
+    }));
+  }
+  function pickHero(cands, n) {
+    heroPicked = [];
+    var out = [];
+    return Promise.all(cands.map(function (it, k) {
+      var full = it.type === 'movie' && !it.backdrop ? Sources.movieInfo(it) : Promise.resolve(it);
+      return full.then(function (f) { return isWide(f.backdrop).then(function (ok) { if (ok) { out[k] = f; heroPicked = out.filter(Boolean).slice(0, n); } }); });
+    })).then(function () { return out.filter(Boolean).slice(0, n); });
   }
 
   function dedupe(a) { var s = {}; return a.filter(function (x) { if (s[x.key]) return false; s[x.key] = 1; return true; }); }

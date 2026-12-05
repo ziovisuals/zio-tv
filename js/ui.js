@@ -107,7 +107,7 @@ var UI = (function () {
     var asked = {};
     function enrich(k) {
       var it = items[k];
-      if (!it || asked[k] || it.type !== 'movie' || !Sources.movieInfo) return;
+      if (!it || asked[k] || it.type !== 'movie' || !Sources.movieInfo || (it.plot && it.backdrop)) return;
       asked[k] = 1;
       Sources.movieInfo(it).then(function (full) {
         if (!document.body.contains(h)) return;
