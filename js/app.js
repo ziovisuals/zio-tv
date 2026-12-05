@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.10.1';
+  var VERSION = '1.11.0';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -363,7 +363,7 @@ var App = (function () {
   // ---------- Fiche film / série ----------
   function showDetail(it) {
     var d = $('detail');
-    d.innerHTML = '<div class="d-backdrop"></div><div class="d-body"><div class="d-title">' + esc(it.name) + '</div><div class="d-meta"><span>Chargement…</span></div></div>';
+    d.innerHTML = '<div class="d-backdrop"></div><div class="d-body"><div class="d-title">' + esc(UI.name(it)) + '</div><div class="d-meta"><span>Chargement…</span></div></div>';
     var back = UI.el('button', 'back-btn focusable', '<svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></svg>Retour');
     back.onclick = closeDetail; d.appendChild(back);
     d.classList.remove('hidden'); d.scrollTop = 0;
@@ -373,11 +373,11 @@ var App = (function () {
   }
 
   function paintDetail(it, loaded) {
-    var d = $('detail'), img = it.backdrop || it.poster;
+    var d = $('detail'), img = it.backdrop ? UI.sized(it.backdrop, 'w1280') : UI.sized(it.poster, 'w780');
     d.querySelector('.d-backdrop').style.background = (img ? 'center top / cover no-repeat url("' + String(img).replace(/"/g, '%22') + '"), ' : '') + UI.tint(it.name);
     var body = d.querySelector('.d-body');
-    var meta = [it.type === 'series' ? 'Série' : 'Film', it.year, it.genre, it.duration, it.rating && it.rating !== '0' ? '★ ' + it.rating : ''].filter(Boolean);
-    body.innerHTML = '<div class="d-title">' + esc(it.name) + '</div><div class="d-meta">' + meta.map(function (m) { return '<span>' + esc(m) + '</span>'; }).join('') + '</div>' +
+    var meta = [it.type === 'series' ? 'Série' : 'Film', it.year || Sources.yearOf(it.name), it.genre, it.duration, it.rating && it.rating !== '0' ? '★ ' + it.rating : ''].filter(Boolean);
+    body.innerHTML = '<div class="d-title">' + esc(UI.name(it)) + '</div><div class="d-meta">' + meta.map(function (m) { return '<span>' + esc(m) + '</span>'; }).join('') + '</div>' +
       (it.plot ? '<div class="d-plot">' + esc(it.plot) + '</div>' : '');
     var row = UI.el('div', 'btn-row'); row.setAttribute('data-group', 'detail-actions'); body.appendChild(row);
     var btn = function (html, fn) { var b = UI.el('button', 'btn focusable', html); b.onclick = fn; row.appendChild(b); return b; };

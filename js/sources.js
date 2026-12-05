@@ -184,8 +184,18 @@ var Sources = (function () {
     if (!d) return '';
     var m = /^(\d+):(\d{2})(?::\d{2})?$/.exec(String(d)), min = m ? +m[1] * 60 + +m[2] : /^\d+$/.test(String(d)) ? +d : null;
     if (min == null) return String(d);
+    if (!min) return '';
     return min >= 60 ? Math.floor(min / 60) + ' h ' + ('0' + min % 60).slice(-2) : min + ' min';
   };
+  // « FR - Englouti (2026) (DE) » -> « Englouti » (l'année et la langue restent dans le nom d'origine pour la recherche).
+  S.title = function (name) {
+    var t = String(name || '').replace(/^\s*(\[[^\]]{1,8}\]\s*[-|:]?|[A-Za-z0-9+]{2,6}\s*[-|:])\s*/, '');
+    t = t.replace(/(\s*\((19|20)\d{2}\))?(\s*\([A-Z]{2,4}\))*\s*$/, '');
+    return t.trim() || String(name || '');
+  };
+  S.yearOf = function (name) { var m = /\(((?:19|20)\d{2})\)/.exec(name || ''); return m ? m[1] : ''; };
+  // Fausses chaînes qui servent de titres de section (« ##### FRANCE 4K ##### »).
+  S.isHeader = function (it) { return /^\s*[#=*~\-_.]{3,}/.test(it.name || '') || /[#=*~]{3,}\s*$/.test(it.name || ''); };
   S.daysLeft = function (a) { return a && a.exp ? Math.ceil((a.exp - Date.now()) / 86400000) : null; };
   function xtUrl(kind, id, ext) { var x = S.xt; return x.base + '/' + kind + '/' + encodeURIComponent(x.user) + '/' + encodeURIComponent(x.pass) + '/' + id + '.' + ext; }
   function catMap(arr) { var m = {}; (arr || []).forEach(function (c) { m[c.category_id] = c.category_name; }); return m; }
@@ -239,12 +249,12 @@ var Sources = (function () {
     if (m && Date.now() - m.t < TTL) return m.p;
     var fetchIt = function () {
       return xtApi(ACT[kind], { category_id: g.id }).then(function (arr) {
-        var items = asArr(arr).map(function (x) { return MAP[kind](x, g.name); });
+        var items = asArr(arr).map(function (x) { return MAP[kind](x, g.name); }).filter(function (x) { return !S.isHeader(x); });
         Store.cacheSet(ck, items); return items;
       });
     };
     var p = Store.cacheGet(ck).then(function (c) {
-      if (c && c.lib && Date.now() - c.t < TTL) return c.lib;
+      if (c && c.lib && Date.now() - c.t < TTL) return c.lib.filter(function (x) { return !S.isHeader(x); });
       return fetchIt().catch(function (e) { if (c && c.lib) return c.lib; throw e; });
     }).then(function (items) {
       g.count = items.length; merge(kind, items); return items;
@@ -269,7 +279,7 @@ var Sources = (function () {
     var f = fullMem[kind];
     if (f && f.lib === L && Date.now() - f.t < TTL) return f.p;
     var gm = {}; L[GKEY[kind]].forEach(function (g) { gm[g.id] = g.name; });
-    var p = xtApi(ACT[kind]).then(function (arr) { return asArr(arr).map(function (x) { return MAP[kind](x, gm[x.category_id] || 'Autres'); }); });
+    var p = xtApi(ACT[kind]).then(function (arr) { return asArr(arr).map(function (x) { return MAP[kind](x, gm[x.category_id] || 'Autres'); }).filter(function (x) { return !S.isHeader(x); }); });
     fullMem[kind] = { t: Date.now(), lib: L, p: p };
     p.catch(function () { delete fullMem[kind]; });
     return p;

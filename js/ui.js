@@ -12,6 +12,9 @@ var UI = (function () {
     return 'linear-gradient(135deg, hsl(' + a + ' 55% 38%), hsl(' + b + ' 60% 18%))';
   };
 
+  // Images TMDB à la taille d'affichage (beaucoup plus légères à charger et décoder sur TV).
+  U.sized = function (url, w) { return String(url || '').replace(/(image\.tmdb\.org\/t\/p\/)(w\d+(_and_h\d+_bestv2)?|original)\//, '$1' + w + '/'); };
+  U.name = function (it) { return it.type === 'live' ? Sources.shortGroup(it.name) : Sources.title(it.name); };
   U.image = function (it) { return it.backdrop || it.poster || it.logo || ''; };
 
   // variant : 'wide' (16/9), 'poster' (2/3), 'square' (logo de chaîne)
@@ -20,8 +23,8 @@ var UI = (function () {
     var c = U.el('div', 'card focusable ' + variant);
     var art = U.el('div', 'art');
     art.style.background = U.tint(it.name);
-    var img = variant === 'square' ? it.logo : variant === 'poster' ? (it.poster || it.logo) : (it.backdrop || it.poster || it.logo);
-    var nm = Sources.shortGroup(it.name);
+    var img = variant === 'square' ? it.logo : variant === 'poster' ? U.sized(it.poster || it.logo, 'w342') : U.sized(it.backdrop || it.poster || it.logo, 'w780');
+    var nm = U.name(it);
     var fb = U.el('div', 'fallback', U.esc(variant === 'square' ? initials(nm) : nm));
     art.appendChild(fb);
     if (img) {
@@ -74,10 +77,10 @@ var UI = (function () {
     function paintSlide(s, it) {
       var old = s.querySelector('.hero-poster'); if (old) old.remove();
       s.classList.remove('poster');
-      if (it.backdrop) { s.style.background = 'center 22% / cover no-repeat ' + url(it.backdrop) + ', ' + U.tint(it.name); return; }
+      if (it.backdrop) { s.style.background = 'center 22% / cover no-repeat ' + url(U.sized(it.backdrop, 'w1280')) + ', ' + U.tint(it.name); return; }
       if (it.poster && it.type !== 'live') {
         s.classList.add('poster'); s.style.background = U.tint(it.name);
-        var im = new Image(); im.className = 'hero-poster'; im.alt = ''; im.decoding = 'async'; im.onerror = function () { im.remove(); }; im.src = it.poster; s.appendChild(im);
+        var im = new Image(); im.className = 'hero-poster'; im.alt = ''; im.decoding = 'async'; im.onerror = function () { im.remove(); }; im.src = U.sized(it.poster, 'w500'); s.appendChild(im);
         return;
       }
       var img = it.logo || it.poster;
@@ -123,8 +126,8 @@ var UI = (function () {
     function paintInfo(k, quiet) {
       var it = items[k], live = it.type === 'live';
       info.querySelector('.hero-kicker').innerHTML = live ? '<span class="dot"></span>En direct' : it.type === 'series' ? 'Série' : it.type === 'episode' ? 'Reprendre' : 'Film';
-      info.querySelector('.hero-title').textContent = Sources.shortGroup(it.name);
-      var meta = [live ? Sources.shortGroup(it.group || '') : '', it.genre, it.year, it.duration].filter(Boolean).map(U.esc);
+      info.querySelector('.hero-title').textContent = U.name(it);
+      var meta = [live ? Sources.shortGroup(it.group || '') : '', it.genre, it.year || Sources.yearOf(it.name), it.duration].filter(Boolean).map(U.esc);
       var q = U.quality(it), tags = (live ? '<span class="tag live">DIRECT</span>' : '') + (q ? '<span class="tag">' + q + '</span>' : '');
       info.querySelector('.hero-meta').innerHTML = meta.join('<span class="sep">·</span>') + (tags ? ' ' + tags : '');
       info.querySelector('.hero-text').textContent = it.plot || (live ? 'Reprends la chaîne là où tu l’avais laissée.' : '');
