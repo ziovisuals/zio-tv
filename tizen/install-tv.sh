@@ -29,6 +29,8 @@ stop() { printf '\n\033[31m✗ %s\033[0m\n' "$1" >&2; exit 1; }
 ZIOTV_URL="${ZIOTV_URL:-}"
 [ -f "$ROOT/tizen/online-url.txt" ] && [ -z "$ZIOTV_URL" ] && ZIOTV_URL="$(tr -d ' \n' < "$ROOT/tizen/online-url.txt")"
 etape "Assemblage de l'app dans build/tizen"
+# Garde le lien collé lors d'un essai précédent (Entrée vide = on le réutilise).
+KEEP=""; [ -f "$BUILD/ziotv-config.json" ] && KEEP="$(cat "$BUILD/ziotv-config.json")"
 rm -rf "$BUILD"; mkdir -p "$BUILD/app/js/vendor"
 cp "$ROOT/index.html" "$BUILD/app/"
 cp -R "$ROOT/css" "$BUILD/app/css"
@@ -57,12 +59,15 @@ LINK="${ZIOTV_LINK:-}"
 if [ -z "$LINK" ] && [ -t 0 ]; then
   etape "Ton abonnement (facultatif)"
   echo "  Colle le lien de ton abonnement (get.php?username=…&password=… ou lien M3U),"
-  echo "  puis Entrée. Laisse vide pour le saisir plus tard dans l'app."
+  if [ -n "$KEEP" ]; then echo "  puis Entrée. Laisse vide pour garder le lien déjà collé la dernière fois."
+  else echo "  puis Entrée. Laisse vide pour le saisir plus tard dans l'app."; fi
   printf "  Lien : "; read -rs LINK; echo
 fi
 if [ -n "$LINK" ]; then
   ZIOTV_LINK="$LINK" python3 -c 'import json,os,sys; json.dump({"link": os.environ["ZIOTV_LINK"].strip()}, open(sys.argv[1], "w"))' "$BUILD/ziotv-config.json"
   echo "  ok : l'app sera configurée au premier lancement"
+elif [ -n "$KEEP" ]; then
+  printf '%s' "$KEEP" > "$BUILD/ziotv-config.json"; echo "  ok : lien précédent réutilisé"
 fi
 
 TV_IP="${1:-}"; PROFILE="${2:-}"
@@ -85,7 +90,8 @@ echo "  ok : build/ZioTV.wgt"
 
 # ---------- 3. Installation ----------
 etape "Connexion à la TV ($TV_IP)"
-"$SDB" connect "$TV_IP:26101" || true
+"$SDB" disconnect "$TV_IP:26101" >/dev/null 2>&1 || true
+"$SDB" connect "$TV_IP:26101" | grep -qi "connected to" || stop "La TV ($TV_IP) ne répond pas. Allume-la (pas en veille), même Wi-Fi que le Mac, mode développeur activé, puis relance."
 SERIAL="$("$SDB" devices | awk -v ip="$TV_IP" 'index($1, ip) == 1 {print $1; exit}')"
 [ -n "$SERIAL" ] || stop "TV introuvable. Vérifie : même Wi-Fi, mode développeur activé avec l'IP de ce Mac, TV redémarrée."
 
