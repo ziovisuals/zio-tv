@@ -77,5 +77,4 @@ Les identifiants, les favoris et l'historique restent dans le navigateur (localS
 
 ## 1.5
 
-- **Contenus adultes masqués** par défaut (catégories et chaînes XXX, 18+, adultes…). Réglages → Lecture → Contenus adultes pour les afficher.
 - **Programme en cours** sous la chaîne sélectionnée (sources Xtream), avec le temps restant.
