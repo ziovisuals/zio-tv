@@ -268,9 +268,23 @@ var Sources = (function () {
     else p = Promise.resolve(demo());
     return p.then(function (lib) {
       if (!lib.live.length && !lib.movies.length && !lib.series.length) throw new Error('Aucune chaîne trouvée dans cette source');
-      S.lib = lib; return lib;
+      S.full = lib; S.lib = S.view(); return lib;
     });
   };
+
+  // ---------- Contenus adultes ----------
+  // Masqués par défaut : la bibliothèque affichée est une copie filtrée, le cache garde tout.
+  var ADULT = /(^|[^a-z])(xxx|adults?|adultes?|for adults|18\s*\+|\+\s*18|porn\w*|erotic\w*|érotique\w*|hustler|playboy|brazzers|private ?tv|dorcel)([^a-z]|$)/i;
+  S.isAdult = function (it) { return ADULT.test(it.group || '') || ADULT.test(it.name || ''); };
+  S.view = function () {
+    var full = S.full;
+    if (!full || Store.prefs().adult) return full;
+    var ok = function (x) { return !S.isAdult(x); };
+    var v = {}; for (var k in full) v[k] = full[k];
+    v.live = full.live.filter(ok); v.movies = full.movies.filter(ok); v.series = full.series.filter(ok);
+    return finish(v);
+  };
+  S.refreshView = function () { S.lib = S.view(); };
 
   // Clé de cache d'une source (le contenu d'un fichier n'en fait pas partie, seulement son nom).
   S.cacheKey = function (src) {
@@ -280,7 +294,8 @@ var Sources = (function () {
   // Reprend une bibliothèque en cache ; pour Xtream, on remet le compte pour les fiches et le programme.
   S.restore = function (src, lib) {
     S.xt = src.type === 'xtream' ? { base: xtBase(src.server), user: src.user, pass: src.pass } : null;
-    S.lib = lib.langs ? lib : finish(lib);
+    S.full = lib.langs ? lib : finish(lib);
+    S.lib = S.view();
   };
 
   S.search = function (q) {

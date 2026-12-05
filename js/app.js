@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.4.0';
+  var VERSION = '1.5.0';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -66,6 +66,26 @@ var App = (function () {
     }
   };
 
+  // Programme en cours sous la chaîne sélectionnée (Xtream), gardé 5 min.
+  var epgCache = {}, epgTimer;
+  function nowOnCard(el, it) {
+    clearTimeout(epgTimer);
+    if (!Sources.xt || !it.xid) return;
+    var paint = function (ep) {
+      var now = Date.now(), cur = ep.filter(function (e) { return e.start <= now && e.end > now; })[0] || ep[0];
+      if (!cur || !document.body.contains(el)) return;
+      var lab = el.querySelector('.card-label'); if (!lab) return;
+      var sm = lab.querySelector('small'); if (!sm) { sm = document.createElement('small'); lab.appendChild(sm); }
+      var left = Math.round((cur.end - now) / 60000);
+      sm.textContent = cur.title + (left > 0 && left < 600 ? ' · encore ' + left + ' min' : '');
+    };
+    var c = epgCache[it.key];
+    if (c && Date.now() - c.at < 300000) return paint(c.ep);
+    epgTimer = setTimeout(function () {
+      Sources.nowNext(it).then(function (ep) { epgCache[it.key] = { at: Date.now(), ep: ep }; if (ep.length) paint(ep); });
+    }, 450);
+  }
+
   function onFocus(el) {
     var tab = el.closest('.tab');
     if (tab) {
@@ -77,6 +97,7 @@ var App = (function () {
     tuck();
     var it = UI.items.get(el);
     if (it) UI.ambient(it);
+    if (it && it.type === 'live') nowOnCard(el, it);
   }
   function tuck() { $('tabbar').classList.toggle('tucked', main.scrollTop > 40 && !(Nav.current && Nav.current.closest('#tabbar'))); }
 
@@ -387,6 +408,7 @@ var App = (function () {
     };
     toggle('Proxy local', 'proxy', ['auto', 'off'], ['Auto', 'Désactivé'], function () { Sources.detectProxy().then(function (ok) { UI.toast(ok ? 'Proxy actif' : 'Proxy inactif'); }); });
     toggle('Au démarrage', 'autoplay', [false, true], ['Accueil', 'Dernière chaîne regardée']);
+    toggle('Contenus adultes', 'adult', [false, true], ['Masqués', 'Affichés'], function () { Sources.refreshView(); });
     toggle('Moteur vidéo', 'engine', ['auto', 'native'], ['Auto (hls.js / mpegts)', 'Lecteur natif de la TV']);
     p2.appendChild(UI.el('p', 'note', 'Proxy : ' + (Sources.useProxy ? 'actif (serveur Zio TV détecté)' : (window.ZIOTV_SHELL ? 'inutile dans l’app TV.' : 'inactif — sur l’ordi, lance « node server.js » puis ouvre http://localhost:8080.')) +
       ' Pendant la lecture : touche D ou bouton jaune pour l’écran de debug.'));

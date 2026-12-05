@@ -74,3 +74,8 @@ Les identifiants, les favoris et l'historique restent dans le navigateur (localS
   sous-titres, qualité, format d'image (ajusté / remplir / étiré) et arrêt automatique.
 - La langue audio, les sous-titres et le format choisis sont retenus pour les vidéos suivantes.
 - **Épisode suivant** : 15 s avant la fin, une carte propose l'épisode d'après (OK pour lancer, Retour pour ignorer).
+
+## 1.5
+
+- **Contenus adultes masqués** par défaut (catégories et chaînes XXX, 18+, adultes…). Réglages → Lecture → Contenus adultes pour les afficher.
+- **Programme en cours** sous la chaîne sélectionnée (sources Xtream), avec le temps restant.

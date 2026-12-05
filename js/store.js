@@ -8,7 +8,7 @@ var Store = (function () {
     get: get, set: set,
     source: function () { return get('source', null); },
     setSource: function (s) { set('source', s); },
-    prefs: function () { return Object.assign({ proxy: 'auto', engine: 'auto', lastChannel: null, autoplay: false }, get('prefs', {})); },
+    prefs: function () { return Object.assign({ proxy: 'auto', engine: 'auto', lastChannel: null, autoplay: false, adult: false }, get('prefs', {})); },
     setPref: function (k, v) { var p = this.prefs(); p[k] = v; set('prefs', p); },
 
     favs: function () { return get('favs', []); },
