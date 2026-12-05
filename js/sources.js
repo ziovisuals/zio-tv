@@ -28,6 +28,9 @@ var Sources = (function () {
     }, function (e) {
       clearTimeout(timer);
       if (S.useProxy || window.tizen) throw new Error('Serveur injoignable (' + e.message + '). Vérifie l’adresse et la connexion.');
+      // Navigateur (site en ligne ou fichier local) : le serveur IPTV refuse les pages web.
+      if (/^https?:$/.test(location.protocol) && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname))
+        throw new Error('Le navigateur bloque ton serveur IPTV (il n’autorise pas les sites web' + (location.protocol === 'https:' && /^http:/i.test(url) ? ', et il est en http' : '') + '). C’est normal : ça marche dans l’app installée sur la TV. Sur l’ordi, lance « node server.js » et ouvre http://localhost:8080.');
       throw new Error('Requête bloquée par le navigateur (CORS). Lance l’app avec « node server.js ».');
     });
   }
