@@ -1,15 +1,23 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.7.0';
+  var VERSION = '1.8.0';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
   var esc = UI.esc;
 
   // ---------- Démarrage ----------
+  // Mode léger : sans flou ni grosses animations. Automatique sur TV (processeur bien plus lent qu'un ordi).
+  A.isTV = !!window.ZIOTV_SHELL || /Tizen|Web0S|SMART-TV/i.test(navigator.userAgent);
+  A.applyFx = function () {
+    var fx = Store.prefs().fx || 'auto', lite = fx === 'lite' || (fx === 'auto' && A.isTV);
+    document.documentElement.classList.toggle('lite', lite);
+    if (lite) $('ambient').style.background = 'none';
+  };
   A.boot = function () {
     main = $('main');
+    A.applyFx();
     Nav.init(); Player.init();
     Nav.onFocus = onFocus; Nav.onBack = onBack; Nav.onAction = onAction;
     Player.onClose = function () { A.render(true); };
@@ -430,6 +438,7 @@ var App = (function () {
     };
     toggle('Proxy local', 'proxy', ['auto', 'off'], ['Auto', 'Désactivé'], function () { Sources.detectProxy().then(function (ok) { UI.toast(ok ? 'Proxy actif' : 'Proxy inactif'); }); });
     toggle('Au démarrage', 'autoplay', [false, true], ['Accueil', 'Dernière chaîne regardée']);
+    toggle('Affichage', 'fx', ['auto', 'lite', 'full'], ['Auto (' + (A.isTV ? 'léger sur TV' : 'complet') + ')', 'Léger (plus fluide)', 'Complet (effets de verre)'], A.applyFx);
     toggle('Moteur vidéo', 'engine', ['auto', 'native'], ['Auto (hls.js / mpegts)', 'Lecteur natif de la TV']);
     p2.appendChild(UI.el('p', 'note', 'Proxy : ' + (Sources.useProxy ? 'actif (serveur Zio TV détecté)' : (window.ZIOTV_SHELL ? 'inutile dans l’app TV.' : 'inactif — sur l’ordi, lance « node server.js » puis ouvre http://localhost:8080.')) +
       ' Pendant la lecture : touche D ou bouton jaune pour l’écran de debug.'));

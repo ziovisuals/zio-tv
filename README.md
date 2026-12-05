@@ -90,3 +90,8 @@ Les identifiants, les favoris et l'historique restent dans le navigateur (localS
   connexions max (et en cours), essai éventuel. Il passe en orange à 7 jours ou moins.
 - Un message s'affiche au démarrage quand l'abonnement expire dans 7 jours ou moins, ou a expiré.
 - L'info vient du serveur Xtream (`player_api.php`) à chaque chargement des chaînes.
+
+## 1.8 — Fluide sur la TV
+- **Mode léger**, automatique dans l'app TV : pas de flou « verre », pas de fond d'ambiance animé,
+  pas de grosses ombres ; défilement direct. *Réglages → Affichage* : Auto / Léger / Complet.
+- Navigation à la télécommande plus rapide : le voisin est cherché d'abord dans la même rangée ou grille.

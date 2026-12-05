@@ -97,7 +97,8 @@ var Nav = (function () {
     if (!cur || !document.body.contains(cur) || !visible(cur)) { N.focus(N.all()[0]); return; }
     var r = cur.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     var best = null, bestScore = Infinity, curGroup = cur.closest('[data-group]'), fromBar = !!cur.closest('#tabbar');
-    N.all().forEach(function (el) {
+    // D'abord dans la même rangée / grille (rapide), puis dans tout l'écran si on en sort.
+    var pick = function (list) { list.forEach(function (el) {
       if (el === cur) return;
       var c = el.getBoundingClientRect(), ex = c.left + c.width / 2, ey = c.top + c.height / 2, major, minor;
       if (dir === 'right') { if (c.left < r.right - 4 && ex <= cx + 4) return; var ov = overlap(r.top, r.bottom, c.top, c.bottom); if (!ov && (fromBar || el.closest('#tabbar'))) return; major = c.left - r.right; minor = ov ? 0 : Math.abs(ey - cy); }
@@ -106,7 +107,9 @@ var Nav = (function () {
       if (dir === 'up') { if (c.bottom > r.top + 4 && ey >= cy - 4) return; major = r.top - c.bottom; minor = overlap(r.left, r.right, c.left, c.right) ? 0 : Math.abs(ex - cx); }
       var score = Math.max(major, 0) + minor * 2.5;
       if (score < bestScore) { bestScore = score; best = el; }
-    });
+    }); };
+    if (curGroup) pick(Array.prototype.filter.call(curGroup.querySelectorAll('.focusable'), visible));
+    if (!best) pick(N.all());
     if (!best) return;
     // En changeant de rangée, on retrouve la dernière vignette visitée (comme sur tvOS).
     var g = best.closest('[data-group]');

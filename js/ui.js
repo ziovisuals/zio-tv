@@ -121,6 +121,7 @@ var UI = (function () {
   var ambTimer;
   U.ambient = function (it) {
     clearTimeout(ambTimer);
+    if (document.documentElement.classList.contains('lite')) return;
     ambTimer = setTimeout(function () {
       var a = document.getElementById('ambient'), img = it && U.image(it);
       a.style.background = img ? 'center / cover no-repeat url("' + String(img).replace(/"/g, '%22') + '"), ' + U.tint(it.name) : (it ? U.tint(it.name) : 'none');
