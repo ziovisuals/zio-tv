@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.11.1';
+  var VERSION = '1.13.0';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -373,7 +373,7 @@ var App = (function () {
   }
 
   function paintDetail(it, loaded) {
-    var d = $('detail'), img = it.backdrop ? UI.sized(it.backdrop, 'w1280') : UI.sized(it.poster, 'w780');
+    var d = $('detail'), img = it.backdrop ? UI.sized(it.backdrop, 'original') : UI.sized(it.poster, 'w780');
     d.querySelector('.d-backdrop').style.background = (img ? 'center top / cover no-repeat url("' + String(img).replace(/"/g, '%22') + '"), ' : '') + UI.tint(it.name);
     var body = d.querySelector('.d-body');
     var meta = [it.type === 'series' ? 'Série' : 'Film', it.year || Sources.yearOf(it.name), it.genre, it.duration, it.rating && it.rating !== '0' ? '★ ' + it.rating : ''].filter(Boolean);

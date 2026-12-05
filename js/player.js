@@ -8,7 +8,10 @@
 var Player = (function () {
   var P = {}, $ = function (id) { return document.getElementById(id); };
   var video, engine = null, engineName = '', session = 0, chain = Promise.resolve();
-  var item = null, list = [], idx = 0, cand = 0, tries = 0, recovered = false;
+  var item = null, list = [], idx = 0, cand = 0, tries = 0, recovered = false, native = false;
+  // Ce qui a marché pour chaque chaîne (flux n°, lecteur intégré ou non) : le zapping suivant part directement dessus.
+  var WIN = {}; try { WIN = JSON.parse(localStorage.getItem('ziotv.win') || '{}'); } catch (e) {}
+  function remember() { if (!item) return; WIN[item.key] = { c: cand, n: native ? 1 : 0 }; var k = Object.keys(WIN); if (k.length > 400) delete WIN[k[0]]; try { localStorage.setItem('ziotv.win', JSON.stringify(WIN)); } catch (e) {} }
   var retrying = false, userPaused = false, lastT = -1, stallSince = 0, startedAt = 0, playingOnce = false;
   var osdTimer = 0, zapTimer = 0, watchdog = 0, saveTimer = 0, logLines = [], seekAcc = 0, seekTimer = 0;
   var MAX_TRIES = 3, START_TIMEOUT = 20000, STALL_LIMIT = 9000;
@@ -53,7 +56,7 @@ var Player = (function () {
     });
     $('p-osd').addEventListener('click', function (e) {
       if (!P.isOpen() || e.target.closest('button, .osd-bar')) return;
-      if (!$('p-message').classList.contains('hidden')) { tries = 0; cand = 0; recovered = false; start(); return; }
+      if (!$('p-message').classList.contains('hidden')) { tries = 0; cand = 0; native = false; recovered = false; start(); return; }
       if (item.type === 'live') showOSD(); else togglePause();
     });
     ['playing', 'waiting', 'pause', 'play', 'ended', 'error', 'loadedmetadata', 'timeupdate', 'progress'].forEach(function (ev) {
@@ -90,7 +93,8 @@ var Player = (function () {
 
   function load(it) {
     nextDismissed = false; $('p-next').classList.add('hidden');
-    item = it; cand = 0; tries = 0; recovered = false; userPaused = false;
+    item = it; cand = 0; tries = 0; recovered = false; userPaused = false; native = false;
+    var w = WIN[it.key]; if (w && w.c < (it.urls || []).length) { cand = w.c; native = !!w.n; }
     if (it.type === 'live') Store.setPref('lastChannel', it.key);
     paintInfo();
     showOSD(true);
@@ -125,6 +129,7 @@ var Player = (function () {
     var isHls = /\.m3u8(\?|$)|mpegurl|\/\.m3u8/i.test(url), isTs = /\.ts(\?|$)/i.test(url);
     var pref = Store.prefs().engine, resume = resumePos();
     var buf = recovered ? 30 : 8;
+    if (native) pref = 'native';
     if (isHls && pref !== 'native' && window.Hls && Hls.isSupported()) {
       engineName = 'hls.js';
       engine = new Hls({ maxBufferLength: buf, maxMaxBufferLength: recovered ? 90 : 30, backBufferLength: 30, liveSyncDurationCount: 3,
@@ -132,7 +137,7 @@ var Player = (function () {
       engine.on(Hls.Events.ERROR, function (_, d) {
         if (my !== session || !d.fatal) return;
         log('hls fatal : ' + d.type + ' / ' + d.details);
-        if (d.type === Hls.ErrorTypes.MEDIA_ERROR && !engine._recovered) { engine._recovered = true; engine.recoverMediaError(); return; }
+        if (d.type === Hls.ErrorTypes.MEDIA_ERROR && !engine._recovered && !/fragParsing|Codec/i.test(d.details)) { engine._recovered = true; engine.recoverMediaError(); return; }
         fail(d.details, my);
       });
       engine.on(Hls.Events.AUDIO_TRACKS_UPDATED, function () { if (my === session) applyTrackPrefs(); });
@@ -162,7 +167,12 @@ var Player = (function () {
     var failed = session; session++;
     retrying = true;
     tries++; recovered = true;
-    if (tries >= MAX_TRIES && cand < item.urls.length - 1) { cand++; tries = 0; log('passage au flux de secours'); }
+    // Format que le lecteur logiciel ne sait pas lire (souvent HEVC / 4K) : inutile d'insister,
+    // on passe tout de suite au lecteur intégré de la TV, puis au flux suivant.
+    var codec = /fragParsing|bufferAddCodec|bufferAppend|codec|demux|unsupported|Unsupported|MEDIA_ERR_SRC|erreur média 4/i.test(String(reason));
+    if (codec && !native) { native = true; tries = 0; log('format non lu par ' + engineName + ' : lecteur intégré'); return later(0); }
+    if (codec && native && cand < item.urls.length - 1) { cand++; native = false; tries = 0; log('passage au flux de secours'); return later(0); }
+    if (tries >= MAX_TRIES && cand < item.urls.length - 1) { cand++; tries = 0; native = false; log('passage au flux de secours'); }
     else if (tries >= MAX_TRIES) {
       spinner(false);
       log('abandon : ' + reason);
@@ -171,8 +181,8 @@ var Player = (function () {
     }
     var delay = Math.min(1000 * Math.pow(2, tries - 1), 16000);
     log('relance dans ' + delay / 1000 + ' s (' + reason + ')');
-    spinner(true);
-    setTimeout(function () { if (session === failed + 1 && P.isOpen()) start(); }, delay);
+    later(delay);
+    function later(ms) { spinner(true); setTimeout(function () { if (session === failed + 1 && P.isOpen()) start(); }, ms); }
   }
   function humanReason(r) {
     r = String(r || '');
@@ -183,7 +193,7 @@ var Player = (function () {
   }
 
   function onVideo(ev) {
-    if (ev === 'playing') { spinner(false); hideMessage(); if (!playingOnce) { playingOnce = true; log('lecture en ' + ((Date.now() - startedAt) / 1000).toFixed(1) + ' s'); } tries = 0; showOSD(); }
+    if (ev === 'playing') { spinner(false); hideMessage(); if (!playingOnce) { playingOnce = true; remember(); log('lecture en ' + ((Date.now() - startedAt) / 1000).toFixed(1) + ' s' + (native ? ' (lecteur intégré)' : '')); } tries = 0; showOSD(); }
     if (ev === 'waiting') spinner(true);
     if (ev === 'pause' || ev === 'play' || ev === 'playing') paintPP();
     if (ev === 'pause' || ev === 'play') showOSD(true);
@@ -221,7 +231,7 @@ var Player = (function () {
       if (a === 'back') { nextDismissed = true; $('p-next').classList.add('hidden'); return true; }
     }
     if (a === 'blue' || a === 'options' || (live && a === 'right') || (!live && a === 'down')) { openOpts(); return true; }
-    if (!$('p-message').classList.contains('hidden') && a === 'ok') { tries = 0; cand = 0; recovered = false; start(); return true; }
+    if (!$('p-message').classList.contains('hidden') && a === 'ok') { tries = 0; cand = 0; native = false; recovered = false; start(); return true; }
     showOSD();
     if (/^n\d$/.test(a)) {
       var n = +a[1];

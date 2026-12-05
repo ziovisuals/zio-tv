@@ -117,3 +117,10 @@ Les identifiants, les favoris et l'historique restent dans le navigateur (localS
   catégories sans le préfixe « |FR| » ; fausses chaînes « ##### FRANCE 4K ##### » masquées.
 - Images TMDB chargées à la taille d'affichage (affiches en 342 px au lieu de 600×900).
 - Logo Zio TV en haut à gauche.
+
+## 1.12 / 1.13 — Images nettes, 4K qui démarre
+- Top Shelf en pleine résolution ; une image verticale n'est plus jamais étirée en fond (présentée
+  en jaquette) ; logos de chaînes affichés à leur taille réelle (nets).
+- Lecteur : un format que hls.js ne sait pas lire (souvent HEVC / 4K) bascule tout de suite sur le
+  lecteur intégré de la TV au lieu de réessayer 3 fois (~15 s perdues). Le lecteur qui a marché est
+  retenu pour chaque chaîne : la fois suivante, elle démarre directement avec.

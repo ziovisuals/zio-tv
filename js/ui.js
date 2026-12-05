@@ -13,7 +13,12 @@ var UI = (function () {
   };
 
   // Images TMDB à la taille d'affichage (beaucoup plus légères à charger et décoder sur TV).
-  U.sized = function (url, w) { return String(url || '').replace(/(image\.tmdb\.org\/t\/p\/)(w\d+(_and_h\d+_bestv2)?|original)\//, '$1' + w + '/'); };
+  U.sized = function (url, w) {
+    var u = String(url || '').replace(/(image\.tmdb\.org\/t\/p\/)(w\d+(_and_h\d+_bestv2)?|original)\//, '$1' + w + '/');
+    // Affiches IMDb/Amazon : « ..._V1_SL1024_.jpg » -> taille demandée
+    var px = w === 'original' ? 1920 : parseInt(w.slice(1), 10) || 780;
+    return u.replace(/(\/images\/M\/[^.]+\._V1_)[^.]*(\.jpg)$/i, '$1SX' + px + '$2');
+  };
   U.name = function (it) { return it.type === 'live' ? Sources.shortGroup(it.name) : Sources.title(it.name); };
   U.image = function (it) { return it.backdrop || it.poster || it.logo || ''; };
 
@@ -77,10 +82,18 @@ var UI = (function () {
     function paintSlide(s, it) {
       var old = s.querySelector('.hero-poster'); if (old) old.remove();
       s.classList.remove('poster');
-      if (it.backdrop) { s.style.background = 'center 22% / cover no-repeat ' + url(U.sized(it.backdrop, 'w1280')) + ', ' + U.tint(it.name); return; }
+      if (it.backdrop) {
+        var big = U.sized(it.backdrop, 'original'), probe = new Image();
+        probe.onload = function () {
+          if (probe.naturalHeight > probe.naturalWidth * 0.8) paintSlide(s, Object.assign({}, it, { backdrop: '', poster: it.poster || it.backdrop }));
+          else s.style.background = 'center 22% / cover no-repeat ' + url(big) + ', ' + U.tint(it.name);
+        };
+        probe.src = big; s.style.background = U.tint(it.name);
+        return;
+      }
       if (it.poster && it.type !== 'live') {
         s.classList.add('poster'); s.style.background = U.tint(it.name);
-        var im = new Image(); im.className = 'hero-poster'; im.alt = ''; im.decoding = 'async'; im.onerror = function () { im.remove(); }; im.src = U.sized(it.poster, 'w500'); s.appendChild(im);
+        var im = new Image(); im.className = 'hero-poster'; im.alt = ''; im.decoding = 'async'; im.onerror = function () { im.remove(); }; im.src = U.sized(it.poster, 'w780'); s.appendChild(im);
         return;
       }
       var img = it.logo || it.poster;

@@ -299,7 +299,7 @@ var Sources = (function () {
       return Object.assign({}, item, {
         plot: i.plot || i.description, cast: i.cast || i.actors, director: i.director, genre: i.genre,
         year: (i.releasedate || i.release_date || '').slice(0, 4), duration: S.dur(i.duration || i.episode_run_time), rating: i.rating || item.rating,
-        backdrop: asArr(i.backdrop_path)[0] || item.backdrop || i.cover_big || '', poster: item.poster || i.movie_image
+        backdrop: asArr(i.backdrop_path)[0] || item.backdrop || '', poster: item.poster || i.movie_image || i.cover_big
       });
     }).catch(function () { return item; });
   };
