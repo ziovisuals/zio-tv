@@ -78,6 +78,13 @@ var Player = (function () {
     load(list[idx]);
   };
 
+  // Liste arrivée après coup (épisodes de la saison chargés pendant que la lecture démarre).
+  P.setList = function (items, key) {
+    if (!items || !items.length || !item || item.key !== key) return;
+    var k = items.findIndex(function (x) { return x.key === key; }); if (k < 0) return;
+    list = items; idx = k;
+  };
+
   P.close = function () {
     saveProgress();
     session++; retrying = false;
@@ -193,7 +200,7 @@ var Player = (function () {
   }
 
   function onVideo(ev) {
-    if (ev === 'playing') { spinner(false); hideMessage(); if (!playingOnce) { playingOnce = true; remember(); log('lecture en ' + ((Date.now() - startedAt) / 1000).toFixed(1) + ' s' + (native ? ' (lecteur intégré)' : '')); } tries = 0; showOSD(); }
+    if (ev === 'playing') { spinner(false); hideMessage(); if (!playingOnce) { playingOnce = true; remember(); if (item.type === 'live') Store.saveProgress(item, 0, 0); log('lecture en ' + ((Date.now() - startedAt) / 1000).toFixed(1) + ' s' + (native ? ' (lecteur intégré)' : '')); } tries = 0; showOSD(); }
     if (ev === 'waiting') spinner(true);
     if (ev === 'pause' || ev === 'play' || ev === 'playing') paintPP();
     if (ev === 'pause' || ev === 'play') showOSD(true);
@@ -460,7 +467,10 @@ var Player = (function () {
     }
     $('p-progress').style.width = (t / d * 100) + '%'; $('p-knob').style.left = (t / d * 100) + '%';
     $('p-buffer').style.width = Math.min(100, b / d * 100) + '%';
-    $('p-cur').textContent = fmt(t); $('p-dur').textContent = '-' + fmt(d - t);
+    $('p-cur').textContent = fmt(t);
+    // « -1:12:04 · fin à 22:14 » : l'heure de fin, comme sur Apple TV.
+    var end = new Date(Date.now() + (d - t) * 1000 / (video.playbackRate || 1)).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    $('p-dur').textContent = '-' + fmt(d - t) + ' · fin à ' + end;
   }
 
   function paintDebug() {

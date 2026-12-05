@@ -31,8 +31,10 @@ var Store = (function () {
     saveProgress: function (item, pos, dur) {
       var h = this.history().filter(function (x) { return x.item.key !== item.key; });
       var done = dur > 0 && pos / dur > 0.95;
-      h.unshift({ item: slim(item), pos: done ? 0 : pos, dur: dur || 0, t: Date.now() });
-      set('history', h.slice(0, 60));
+      h.unshift({ item: slim(item), pos: done ? 0 : pos, dur: dur || 0, done: done || undefined, t: Date.now() });
+      // Les chaînes (zapping) ne chassent pas les films et épisodes en cours : 20 chaînes au plus.
+      var nLive = 0; h = h.filter(function (x) { return x.item.type !== 'live' || ++nLive <= 20; });
+      set('history', h.slice(0, 80));
     },
     // Cache de la bibliothèque (IndexedDB : tient des dizaines de milliers de chaînes).
     cacheGet: function (key) { return idb('readonly', function (st) { return st.get(key); }).catch(function () { return null; }); },
@@ -60,7 +62,7 @@ var Store = (function () {
   // Ce qu'on garde d'un élément pour pouvoir le relancer sans recharger la playlist.
   function slim(it) {
     var o = {};
-    ['key', 'type', 'name', 'logo', 'poster', 'backdrop', 'group', 'url', 'urls', 'xid', 'ext', 'epgId', 'seriesName', 'headers'].forEach(function (k) { if (it[k] != null) o[k] = it[k]; });
+    ['key', 'type', 'name', 'logo', 'poster', 'backdrop', 'group', 'url', 'urls', 'xid', 'ext', 'epgId', 'seriesName', 'seriesKey', 'seriesXid', 'season', 'num', 'headers'].forEach(function (k) { if (it[k] != null) o[k] = it[k]; });
     return o;
   }
 })();

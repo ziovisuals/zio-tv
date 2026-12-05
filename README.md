@@ -129,3 +129,10 @@ Les identifiants, les favoris et l'historique restent dans le navigateur (localS
 
 - Nouvel onglet **Matchs** : le programme foot de footao.tv (heure, équipes, compétition, chaînes) sur 4 jours, rafraîchi toutes les 30 min et gardé hors ligne.
 - Chaque chaîne est cherchée dans l'abonnement (« Canal+ Foot » → « FR| CANAL+ FOOT FHD ») : pastille blanche = trouvée, grisée = absente. OK sur un match lance la meilleure chaîne trouvée.
+
+## 1.15 — Audit (voir AUDIT.md)
+
+- Chaînes récentes enfin retenues (et « dernière chaîne au démarrage » qui marche avec Xtream).
+- Épisode relancé depuis Reprendre : la suite s'enchaîne. Fiche série : « Épisode suivant » quand le dernier est fini.
+- Fiche film : « Se termine à … » et rangée « Dans la même catégorie ». Lecteur : heure de fin.
+- Recherche mieux classée, badges « EN DIRECT » des Matchs mis à jour chaque minute.

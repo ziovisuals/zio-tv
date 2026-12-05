@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.14.0';
+  var VERSION = '1.15.0';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -148,9 +148,30 @@ var App = (function () {
   function open(list) {
     return function (it) {
       if (it.type === 'live') Player.open(it, list || Sources.lib.live);
-      else if (it.type === 'episode') Player.open(it, list || [it]);
+      else if (it.type === 'episode') { if (list) Player.open(it, list); else playEpisode(it); }
       else showDetail(it);
     };
+  }
+
+  // Épisode lancé seul (Reprendre, Ma liste) : on charge sa saison pour enchaîner sur la suite.
+  function playEpisode(ep) {
+    Player.open(ep, [ep]);
+    if (!ep.seriesKey) return;
+    var s = Sources.lib.series.find(function (x) { return x.key === ep.seriesKey; }) || { key: ep.seriesKey, type: 'series', name: ep.seriesName, xid: ep.seriesXid };
+    Sources.seriesInfo(s).then(function (full) {
+      var seasons = full.seasons || {}, keys = Object.keys(seasons);
+      for (var i = 0; i < keys.length; i++) {
+        var l = seasons[keys[i]].slice().sort(function (a, b) { return a.num - b.num; });
+        if (l.some(function (e) { return e.key === ep.key; })) return Player.setList(l, ep.key);
+      }
+    }).catch(function () {});
+  }
+  // « 1 h 58 » / « 52 min » -> heure de fin si on lance maintenant.
+  function endsAt(dur, posSec) {
+    var m = /(\d+) h (\d+)/.exec(dur || ''), min = m ? +m[1] * 60 + +m[2] : (/(\d+) min/.exec(dur || '') || [])[1];
+    if (!min) return '';
+    var t = new Date(Date.now() + (+min * 60 - (posSec || 0)) * 1000);
+    return 'Se termine à ' + t.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   }
 
   // ---------- Accueil ----------
@@ -384,11 +405,21 @@ var App = (function () {
         b.innerHTML = '<span class="m-time">' + (live ? '<i>EN DIRECT</i>' : matchTime(m)) + '</span>' +
           '<span class="m-teams"><b>' + esc(m.home) + '</b>' + (m.away ? '<em>contre</em><b>' + esc(m.away) + '</b>' : '') + (m.comp ? '<small>' + esc(m.comp) + '</small>' : '') + '</span>' +
           '<span class="m-chans">' + m.channels.map(function (c) { return '<span class="m-ch" data-ch="' + esc(c) + '">' + esc(c) + '</span>'; }).join('') + '</span>';
-        b.onclick = function () { A.playMatch(m); };
+        b.onclick = function () { A.playMatch(m); }; b._m = m;
         grp.appendChild(b);
         m.channels.forEach(function (c) { chips[c] = 1; });
       });
       if (!Nav.current || !document.body.contains(Nav.current)) { var f = box.querySelector('.match'); if (f) Nav.focus(f); }
+      // Les badges « EN DIRECT » suivent l'heure tant que la page reste ouverte.
+      var tick = setInterval(function () {
+        if (A.sportToken !== token || !document.body.contains(box)) return clearInterval(tick);
+        var t = Date.now();
+        box.querySelectorAll('.match').forEach(function (b) {
+          var m = b._m, on = Sport.isLive(m, t); if (b.classList.contains('live') === on) return;
+          b.classList.toggle('live', on); b.querySelector('.m-time').innerHTML = on ? '<i>EN DIRECT</i>' : matchTime(m);
+          if (!on && m.start + 115 * 60000 < t) b.classList.add('over');
+        });
+      }, 60000);
       // Chaînes présentes dans l'abonnement : en blanc ; absentes : barrées.
       Object.keys(chips).forEach(function (c) {
         Sport.find(c).then(function (it) {
@@ -451,7 +482,9 @@ var App = (function () {
     var d = $('detail'), img = it.backdrop ? UI.sized(it.backdrop, 'original') : UI.sized(it.poster, 'w780');
     d.querySelector('.d-backdrop').style.background = (img ? 'center top / cover no-repeat url("' + String(img).replace(/"/g, '%22') + '"), ' : '') + UI.tint(it.name);
     var body = d.querySelector('.d-body');
-    var meta = [it.type === 'series' ? 'Série' : 'Film', it.year || Sources.yearOf(it.name), it.genre, it.duration, it.rating && it.rating !== '0' ? '★ ' + it.rating : ''].filter(Boolean);
+    var prog = it.type !== 'series' && Store.progress(it.key);
+    var meta = [it.type === 'series' ? 'Série' : 'Film', it.year || Sources.yearOf(it.name), it.genre, it.duration, it.rating && it.rating !== '0' ? '★ ' + it.rating : '',
+      it.type !== 'series' ? endsAt(it.duration, prog && prog.pos) : ''].filter(Boolean);
     body.innerHTML = '<div class="d-title">' + esc(UI.name(it)) + '</div><div class="d-meta">' + meta.map(function (m) { return '<span>' + esc(m) + '</span>'; }).join('') + '</div>' +
       (it.plot ? '<div class="d-plot">' + esc(it.plot) + '</div>' : '');
     var row = UI.el('div', 'btn-row'); row.setAttribute('data-group', 'detail-actions'); body.appendChild(row);
@@ -493,12 +526,32 @@ var App = (function () {
         segs.appendChild(b);
       });
       if (keys.length) showSeason(cur);
-      if (lastSeen) first = primary(btn(playIcon + 'Reprendre ' + lastSeen.item.name, function () {
-        var list = it.seasons[cur].slice().sort(function (a, b) { return a.num - b.num; });
-        var ep = list.find(function (e) { return e.key === lastSeen.item.key; }) || list[0]; Player.open(ep, list);
-      }));
+      if (lastSeen) {
+        // Épisode terminé : on propose le suivant (même saison, sinon début de la saison d'après).
+        var seasonList = function (k) { return it.seasons[k].slice().sort(function (a, b) { return a.num - b.num; }); };
+        var curList = seasonList(cur), at = curList.findIndex(function (e) { return e.key === lastSeen.item.key; });
+        var finished = lastSeen.done || (lastSeen.pos === 0 && lastSeen.dur > 0);
+        var target = curList[at] || curList[0], tList = curList, label = 'Reprendre ';
+        if (finished) {
+          var ki = keys.indexOf(cur);
+          if (at >= 0 && at < curList.length - 1) { target = curList[at + 1]; label = 'Épisode suivant : '; }
+          else if (ki >= 0 && ki < keys.length - 1) { tList = seasonList(keys[ki + 1]); target = tList[0]; label = 'Saison ' + keys[ki + 1] + ' : '; }
+          else label = 'Revoir ';
+        }
+        if (target) first = primary(btn(playIcon + esc(label + (target.name || 'Épisode ' + target.num)), function () { Player.open(target, tList); }));
+      }
       if (!first && keys.length) first = primary(btn(playIcon + 'Lire S' + keys[0] + ' É1', function () { var list = it.seasons[keys[0]].slice().sort(function (a, b) { return a.num - b.num; }); Player.open(list[0], list); }));
       if (first) row.insertBefore(first, row.firstChild);
+    }
+    // Dans la même catégorie : pour rebondir sans repasser par la grille.
+    if (loaded && it.group && it.type !== 'episode') {
+      var kind = it.type === 'series' ? 'series' : 'movies';
+      Sources.group(kind, it.group).then(function (items) {
+        var o = items.filter(function (x) { return x.key !== it.key; }).slice(0, 18);
+        if (!o.length || d.classList.contains('hidden') || !d.contains(body) || body.querySelector('.similar')) return;
+        var r = UI.row('Dans la même catégorie · ' + Sources.shortGroup(it.group), o, 'poster', showDetail); r.classList.add('similar');
+        body.appendChild(r);
+      }).catch(function () {});
     }
     if (!loaded || !Nav.current || !d.contains(Nav.current)) Nav.focus(first || favB);
   }

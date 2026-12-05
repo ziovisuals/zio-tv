@@ -76,7 +76,7 @@ var Sources = (function () {
         if (!s) { s = seriesMap[base] = { key: 's:m3u:' + base, type: 'series', name: base, poster: logo, group: group, episodesLocal: {} }; lib.series.push(s); }
         var season = sm ? String(+sm[1]) : '1';
         (s.episodesLocal[season] = s.episodesLocal[season] || []).push({
-          key: 'e:m3u:' + n, type: 'episode', name: name, seriesName: base, poster: logo, urls: [l], headers: hd, num: sm ? +sm[2] : s.episodesLocal[season].length + 1
+          key: 'e:m3u:' + n, type: 'episode', name: name, seriesName: base, seriesKey: 's:m3u:' + base, season: season, poster: logo, urls: [l], headers: hd, num: sm ? +sm[2] : s.episodesLocal[season].length + 1
         });
       } else if (kind === 'movie' || kind === 'vod' || (!kind && (/\/movie\//i.test(path) || /\.(mp4|mkv|avi|mov)$/i.test(path)))) {
         lib.movies.push({ key: 'm:m3u:' + name, type: 'movie', name: name, poster: logo, group: group, urls: [l], headers: hd,
@@ -314,7 +314,7 @@ var Sources = (function () {
       Object.keys(r.episodes || {}).forEach(function (sn) {
         seasons[sn] = asArr(r.episodes[sn]).map(function (e) {
           var ei = e.info || {};
-          return { key: 'e:' + e.id, type: 'episode', name: e.title, seriesName: item.name, num: +e.episode_num,
+          return { key: 'e:' + e.id, type: 'episode', name: e.title, seriesName: item.name, seriesKey: item.key, seriesXid: item.xid, season: sn, num: +e.episode_num,
             poster: ei.movie_image || item.poster, plot: ei.plot, duration: ei.duration, ext: e.container_extension,
             urls: [xtUrl('series', e.id, e.container_extension || 'mp4')] };
         });
@@ -402,7 +402,15 @@ var Sources = (function () {
 
   S.search = function (q) {
     q = norm(q); if (q.length < 2) return { live: [], movies: [], series: [] };
-    function f(list) { var out = []; for (var i = 0; i < list.length && out.length < 60; i++) if (norm(list[i].name).indexOf(q) >= 0) out.push(list[i]); return out; }
+    // Les titres qui commencent par la recherche d'abord (« FR - » et autres préfixes ignorés).
+    function f(list) {
+      var first = [], other = [];
+      for (var i = 0; i < list.length && first.length < 60; i++) {
+        var n = norm(list[i].name), at = n.indexOf(q); if (at < 0) continue;
+        (at === 0 || norm(S.title(list[i].name)).indexOf(q) === 0 || norm(S.shortGroup(list[i].name)).indexOf(q) === 0 ? first : other).push(list[i]);
+      }
+      return first.concat(other).slice(0, 60);
+    }
     var src = function (k) { var fm = fullMem[k]; return S.lib.lazy && fm && fm.lib === S.lib && fm.list ? fm.list : S.lib[k]; };
     return { live: f(src('live')), movies: f(src('movies')), series: f(src('series')) };
   };
