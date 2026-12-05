@@ -138,7 +138,7 @@ var Sources = (function () {
   };
   S.langLabel = function (code) { return code === '*' ? 'International / autres' : (LANG[code] || code); };
   // Nom de catégorie sans son préfixe de langue (« FR| SPORTS HD » -> « SPORTS HD »).
-  S.shortGroup = function (g) { return String(g || '').replace(/^\s*[A-Za-z0-9+]{2,6}\s*\|\s*/, '') || g; };
+  S.shortGroup = function (g) { return String(g || '').replace(/^\s*\|?\s*[A-Za-z0-9+]{2,6}\s*\|\s*/, '') || g; };
   function langsOf(groups) {
     var m = {};
     groups.forEach(function (g) { var c = S.langOf(g.name); m[c] = (m[c] || 0) + (g.count == null ? 1 : g.count); });

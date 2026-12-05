@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.11.0';
+  var VERSION = '1.11.1';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -249,7 +249,7 @@ var App = (function () {
       var bar = UI.el('div', 'langbar'); bar.setAttribute('data-group', 'langs:' + kind);
       // La langue choisie, puis la France, viennent en premier.
       var ordered = langs.slice().sort(function (a, b) { var r = function (l) { return l.code === lang ? 0 : l.code === 'FR' ? 1 : 2; }; return r(a) - r(b); });
-      [{ code: '__all', label: 'Toutes les langues', count: all.length }].concat(ordered).forEach(function (l) {
+      [{ code: '__all', label: 'Toutes les langues', count: Sources.lib.lazy ? groups.length : all.length }].concat(ordered).forEach(function (l) {
         var b = UI.el('button', 'chip focusable' + (l.code === lang ? ' on' : ''), esc(l.label) + ' <small>' + l.count + '</small>');
         b.onclick = function () {
           Store.setPref('lang', l.code); A.sel[kind] = '__all'; A.render();

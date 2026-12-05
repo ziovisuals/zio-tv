@@ -111,3 +111,9 @@ Les identifiants, les favoris et l'historique restent dans le navigateur (localS
   « TV » qui arrive en rebond puis un reflet qui la traverse (2,3 s, animations légères).
 - Mode léger : moins de vignettes dessinées à la fois, rangées hors écran non dessinées,
   le stockage n'est plus relu pour chaque vignette.
+
+## 1.11 — Finitions
+- Titres propres : « FR - Englouti (2026) » s'affiche « Englouti » (l'année passe dans les infos) ;
+  catégories sans le préfixe « |FR| » ; fausses chaînes « ##### FRANCE 4K ##### » masquées.
+- Images TMDB chargées à la taille d'affichage (affiches en 342 px au lieu de 600×900).
+- Logo Zio TV en haut à gauche.
