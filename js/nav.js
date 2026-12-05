@@ -10,7 +10,7 @@ var Nav = (function () {
     427: 'chup', 428: 'chdown', 33: 'chup', 34: 'chdown', 457: 'info',
     403: 'red', 404: 'green', 405: 'yellow', 406: 'blue'
   };
-  var LETTERS = { d: 'debug', i: 'info', f: 'fav', '/': 'search' };
+  var LETTERS = { d: 'debug', i: 'info', f: 'fav', o: 'options', '/': 'search' };
 
   N.init = function () {
     if (window.tizen && tizen.tvinputdevice) {

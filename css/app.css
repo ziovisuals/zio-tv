@@ -295,3 +295,23 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 #detail .back-btn { position: fixed; top: 2.2rem; left: var(--pad); z-index: 5; }
 
 @media (prefers-reduced-motion: reduce) { .hero-slide.on { animation: none; } }
+
+/* ---------- Options du lecteur ---------- */
+.opts { width: 38rem; padding: 1rem; }
+.opts h4 { font-size: 1.1rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: .6rem 1rem .8rem; }
+.opts div { justify-content: space-between; cursor: pointer; }
+.opts div b { display: flex; align-items: center; gap: .6rem; font-weight: 700; color: var(--text); white-space: nowrap; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+.opts div b i { font-style: normal; opacity: .45; font-weight: 600; }
+.opts div.cur b { color: #000; }
+.opts div.cur b i { opacity: .6; }
+.opts div:not(.cur):hover { background: rgba(255,255,255,.12); }
+.opts p { font-size: .95rem; color: var(--faint); padding: .8rem 1rem .3rem; }
+/* Épisode suivant */
+.next-card { position: absolute; right: var(--pad); bottom: 14rem; width: 26rem; padding: 1.3rem 1.5rem; border-radius: 1.6rem; cursor: pointer;
+  animation: rise .5s var(--ease); transition: transform .4s var(--spring); }
+.next-card:hover { transform: scale(1.04); }
+.next-card small { display: block; font-size: .9rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.next-card b { display: block; font-size: 1.45rem; margin: .3rem 0 .5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next-card span { font-size: 1.05rem; color: rgba(245,245,247,.8); }
+/* Sous-titres lisibles à 3 m */
+#video::cue { font-size: 2.2rem; background: rgba(0,0,0,.55); color: #fff; font-family: inherit; }

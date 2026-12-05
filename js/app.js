@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.3.1';
+  var VERSION = '1.4.0';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };

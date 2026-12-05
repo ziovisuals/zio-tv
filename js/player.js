@@ -31,6 +31,14 @@ var Player = (function () {
     $('p-rw').addEventListener('click', function (e) { e.stopPropagation(); seek(-10); showOSD(); });
     $('p-ff').addEventListener('click', function (e) { e.stopPropagation(); seek(10); showOSD(); });
     paintPP();
+    video.style.objectFit = Store.prefs().fit || 'contain';
+    $('p-optsbtn').addEventListener('click', function (e) { e.stopPropagation(); if (optsOpen) closeOpts(); else openOpts(); });
+    $('p-opts').addEventListener('click', function (e) {
+      e.stopPropagation();
+      var row = e.target.closest('[data-o]'); if (!row) return;
+      optSel = +row.getAttribute('data-o'); change(e.target.closest('.prev') ? -1 : 1);
+    });
+    $('p-next').addEventListener('click', function (e) { e.stopPropagation(); goNext(); });
     $('p-list').addEventListener('click', function (e) { e.stopPropagation(); if (listOpen) closeList(); else openList(); });
     $('p-zap').addEventListener('click', function (e) {
       e.stopPropagation();
@@ -73,13 +81,15 @@ var Player = (function () {
     queue(destroy);
     $('player').classList.add('hidden');
     $('p-debug').classList.add('hidden');
-    closeList();
+    closeList(); closeOpts(); setSleep(0);
+    $('p-next').classList.add('hidden');
     Nav.pop(onKey);
     clearInterval(watchdog); watchdog = 0; clearInterval(saveTimer); saveTimer = 0;
     if (P.onClose) P.onClose(item);
   };
 
   function load(it) {
+    nextDismissed = false; $('p-next').classList.add('hidden');
     item = it; cand = 0; tries = 0; recovered = false; userPaused = false;
     if (it.type === 'live') Store.setPref('lastChannel', it.key);
     paintInfo();
@@ -125,6 +135,8 @@ var Player = (function () {
         if (d.type === Hls.ErrorTypes.MEDIA_ERROR && !engine._recovered) { engine._recovered = true; engine.recoverMediaError(); return; }
         fail(d.details, my);
       });
+      engine.on(Hls.Events.AUDIO_TRACKS_UPDATED, function () { if (my === session) applyTrackPrefs(); });
+      engine.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, function () { if (my === session) applyTrackPrefs(); });
       engine.loadSource(Sources.wrap(url, item.headers));
       engine.attachMedia(video);
     } else if (isTs && window.mpegts && mpegts.getFeatureList().mseLivePlayback && pref !== 'native') {
@@ -181,7 +193,8 @@ var Player = (function () {
       Store.saveProgress(item, 0, video.duration || 0);
       if (item.type === 'episode' && idx < list.length - 1) { idx++; load(list[idx]); } else P.close();
     }
-    if (ev === 'timeupdate' || ev === 'progress') paintBar();
+    if (ev === 'loadedmetadata') applyTrackPrefs();
+    if (ev === 'timeupdate' || ev === 'progress') { paintBar(); paintNext(); }
   }
 
   // Chien de garde : image figée ou démarrage trop long -> relance.
@@ -202,6 +215,12 @@ var Player = (function () {
   function onKey(a) {
     var live = item && item.type === 'live';
     if (listOpen) return listKey(a);
+    if (optsOpen) return optsKey(a);
+    if (nextVisible()) {
+      if (a === 'ok') { goNext(); return true; }
+      if (a === 'back') { nextDismissed = true; $('p-next').classList.add('hidden'); return true; }
+    }
+    if (a === 'blue' || a === 'options' || (live && a === 'right') || (!live && a === 'down')) { openOpts(); return true; }
     if (!$('p-message').classList.contains('hidden') && a === 'ok') { tries = 0; cand = 0; recovered = false; start(); return true; }
     showOSD();
     if (/^n\d$/.test(a)) {
@@ -229,6 +248,112 @@ var Player = (function () {
     }
     return true;
   }
+
+
+  // ---------- Options : audio, sous-titres, qualité, format, arrêt auto ----------
+  var optsOpen = false, optSel = 0, sleepIdx = 0, sleepTimer = 0;
+  var FITS = [['contain', 'Ajusté'], ['cover', 'Remplir l’écran'], ['fill', 'Étiré']];
+  var SLEEP = [[0, 'Désactivé'], [30, '30 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h']];
+  var LANGS = { fr: 'Français', fre: 'Français', fra: 'Français', en: 'Anglais', eng: 'Anglais', es: 'Espagnol', spa: 'Espagnol', de: 'Allemand', ger: 'Allemand', deu: 'Allemand',
+    it: 'Italien', ita: 'Italien', ar: 'Arabe', ara: 'Arabe', pt: 'Portugais', por: 'Portugais', nl: 'Néerlandais', tr: 'Turc', tur: 'Turc', ja: 'Japonais', jpn: 'Japonais' };
+  function langName(t, n) {
+    var l = String(t.lang || t.language || '').toLowerCase(), name = t.name || t.label || '';
+    var nice = LANGS[l] || LANGS[l.slice(0, 2)];
+    var extra = /\b(sdh|forced|forcés?|cc|ad|audio ?desc\w*|comment\w*|5\.1|2\.0|st[ée]r[ée]o|vfq?|vff|vo(st)?|qu[ée]b\w*)\b/i.exec(name);
+    if (nice && extra) return nice + ' · ' + extra[0].toUpperCase();
+    return nice || name || l.toUpperCase() || 'Piste ' + (n + 1);
+  }
+  function nativeAudio() { return video.audioTracks && video.audioTracks.length ? video.audioTracks : null; }
+  function nativeSubs() { return Array.prototype.filter.call(video.textTracks || [], function (t) { return t.kind === 'subtitles' || t.kind === 'captions'; }); }
+
+  function audioInfo() {
+    if (engineName === 'hls.js' && engine.audioTracks) return { list: engine.audioTracks.map(langName), raw: engine.audioTracks, cur: Math.max(0, engine.audioTrack) };
+    var a = nativeAudio(); if (!a) return { list: [], cur: 0 };
+    var raw = Array.prototype.slice.call(a), cur = Math.max(0, raw.findIndex(function (t) { return t.enabled; }));
+    return { list: raw.map(langName), raw: raw, cur: cur };
+  }
+  function setAudio(i) {
+    var info = audioInfo(); if (!info.raw || !info.raw[i]) return;
+    if (engineName === 'hls.js') engine.audioTrack = i; else info.raw.forEach(function (t, j) { t.enabled = j === i; });
+    Store.setPref('audioLang', String(info.raw[i].lang || info.raw[i].language || ''));
+  }
+  function subInfo() {
+    if (engineName === 'hls.js' && engine.subtitleTracks) return { list: ['Désactivés'].concat(engine.subtitleTracks.map(langName)), raw: engine.subtitleTracks, cur: engine.subtitleDisplay === false ? 0 : engine.subtitleTrack + 1 };
+    var s = nativeSubs(); if (!s.length) return { list: [], cur: 0 };
+    return { list: ['Désactivés'].concat(s.map(langName)), raw: s, cur: s.findIndex(function (t) { return t.mode === 'showing'; }) + 1 };
+  }
+  function setSub(i) {
+    var info = subInfo(); if (!info.raw) return;
+    if (engineName === 'hls.js') { engine.subtitleTrack = i - 1; engine.subtitleDisplay = i > 0; }
+    else info.raw.forEach(function (t, j) { t.mode = j === i - 1 ? 'showing' : 'disabled'; });
+    Store.setPref('subLang', i > 0 ? String(info.raw[i - 1].lang || info.raw[i - 1].language || '') : 'off');
+  }
+  function qualityInfo() {
+    if (engineName !== 'hls.js' || !engine.levels || engine.levels.length < 2) return { list: [], cur: 0 };
+    var list = ['Auto'].concat(engine.levels.map(function (l) { return l.height ? l.height + 'p' + (l.bitrate ? ' · ' + (l.bitrate / 1e6).toFixed(1) + ' Mb/s' : '') : Math.round(l.bitrate / 1000) + ' kb/s'; }));
+    return { list: list, cur: engine.autoLevelEnabled ? 0 : engine.currentLevel + 1 };
+  }
+  // Reprend la langue audio / sous-titres choisie la dernière fois.
+  function applyTrackPrefs() {
+    var p = Store.prefs(), same = function (t, l) { var x = String(t.lang || t.language || '').toLowerCase(); return l && x && (x === l.toLowerCase() || x.slice(0, 2) === l.toLowerCase().slice(0, 2)); };
+    var a = audioInfo();
+    if (p.audioLang && a.raw) { var i = a.raw.findIndex(function (t) { return same(t, p.audioLang); }); if (i >= 0 && i !== a.cur) { if (engineName === 'hls.js') engine.audioTrack = i; else a.raw.forEach(function (t, j) { t.enabled = j === i; }); } }
+    var s = subInfo();
+    if (p.subLang && s.raw && p.subLang !== 'off') { var k = s.raw.findIndex(function (t) { return same(t, p.subLang); }); if (k >= 0) { if (engineName === 'hls.js') { engine.subtitleTrack = k; engine.subtitleDisplay = true; } else s.raw.forEach(function (t, j) { t.mode = j === k ? 'showing' : 'disabled'; }); } }
+    if (p.subLang === 'off' && s.raw && s.cur > 0) { if (engineName === 'hls.js') { engine.subtitleDisplay = false; engine.subtitleTrack = -1; } else s.raw.forEach(function (t) { t.mode = 'disabled'; }); }
+    if (optsOpen) paintOpts();
+  }
+
+  function optRows() {
+    var rows = [], a = audioInfo(), s = subInfo(), q = qualityInfo();
+    if (a.list.length > 1) rows.push({ label: 'Langue audio', list: a.list, cur: a.cur, set: setAudio });
+    if (s.list.length > 1) rows.push({ label: 'Sous-titres', list: s.list, cur: s.cur, set: setSub });
+    if (q.list.length > 1) rows.push({ label: 'Qualité', list: q.list, cur: q.cur, set: function (i) { engine.currentLevel = i - 1; } });
+    rows.push({ label: 'Format d’image', list: FITS.map(function (f) { return f[1]; }), cur: Math.max(0, FITS.findIndex(function (f) { return f[0] === (Store.prefs().fit || 'contain'); })),
+      set: function (i) { video.style.objectFit = FITS[i][0]; Store.setPref('fit', FITS[i][0]); } });
+    rows.push({ label: 'Arrêt automatique', list: SLEEP.map(function (x) { return x[1]; }), cur: sleepIdx, set: setSleep });
+    return rows;
+  }
+  function paintOpts() {
+    var rows = optRows(); optSel = Math.min(optSel, rows.length - 1);
+    var esc = UI.esc;
+    $('p-opts').innerHTML = '<h4>Options</h4>' + rows.map(function (r, i) {
+      return '<div data-o="' + i + '" class="' + (i === optSel ? 'cur' : '') + '"><span>' + esc(r.label) + '</span><b><i class="prev">‹</i>' + esc(r.list[r.cur] || '') + '<i>›</i></b></div>';
+    }).join('') + '<p>' + (rows.length < 4 ? 'Pas d’autre piste audio ni de sous-titres sur ce flux.' : '◀ ▶ changer · ▲ ▼ choisir · Retour fermer') + '</p>';
+  }
+  function change(d) {
+    var r = optRows()[optSel]; if (!r) return;
+    r.set((r.cur + d + r.list.length) % r.list.length);
+    paintOpts();
+  }
+  function openOpts() { closeList(); optsOpen = true; optSel = 0; paintOpts(); $('p-opts').classList.remove('hidden'); showOSD(true); }
+  function closeOpts() { optsOpen = false; $('p-opts').classList.add('hidden'); }
+  function optsKey(a) {
+    var n = optRows().length;
+    if (a === 'up') { optSel = (optSel - 1 + n) % n; paintOpts(); }
+    else if (a === 'down') { optSel = (optSel + 1) % n; paintOpts(); }
+    else if (a === 'left') change(-1);
+    else if (a === 'right' || a === 'ok') change(1);
+    else if (a === 'back' || a === 'blue' || a === 'options') closeOpts();
+    else if (a === 'playpause' || a === 'play' || a === 'pause') togglePause();
+    return true;
+  }
+  function setSleep(i) {
+    sleepIdx = i; clearTimeout(sleepTimer); sleepTimer = 0;
+    if (SLEEP[i][0]) { sleepTimer = setTimeout(function () { if (P.isOpen()) { P.close(); UI.toast('Arrêt automatique'); } }, SLEEP[i][0] * 60000); if (P.isOpen()) UI.toast('Arrêt dans ' + SLEEP[i][1]); }
+  }
+
+  // ---------- Épisode suivant ----------
+  var nextDismissed = false;
+  function nextVisible() { return !$('p-next').classList.contains('hidden'); }
+  function nextItem() { return item && item.type === 'episode' && idx < list.length - 1 ? list[idx + 1] : null; }
+  function paintNext() {
+    var nx = nextItem(), d = video.duration, left = d - video.currentTime;
+    var show = nx && !nextDismissed && isFinite(d) && d > 120 && left <= 15 && left > 0;
+    $('p-next').classList.toggle('hidden', !show);
+    if (show) $('p-next').innerHTML = '<small>Épisode suivant</small><b>' + UI.esc(nx.name) + '</b><span>Dans ' + Math.ceil(left) + ' s · OK pour lancer</span>';
+  }
+  function goNext() { var nx = nextItem(); if (!nx) return; saveProgress(); Store.saveProgress(item, 0, video.duration || 0); idx++; load(nx); }
 
   function paintPP() {
     $('p-pp').innerHTML = video.paused
@@ -303,7 +428,7 @@ var Player = (function () {
     $('p-live').classList.toggle('hidden', !live);
     $('p-list').classList.toggle('hidden', !live || list.length < 2);
     $('p-rw').classList.toggle('hidden', live); $('p-ff').classList.toggle('hidden', live);
-    $('p-hint').textContent = live ? '▲ ▼ zapper · ◀ liste des chaînes · 0 chaîne précédente · chiffres = n° de chaîne · D debug' : '◀ ▶ reculer / avancer · OK pause · 0–9 aller à 0–90 % · D debug';
+    $('p-hint').textContent = live ? '▲ ▼ zapper · ◀ chaînes · ▶ options · 0 chaîne précédente · chiffres = n° de chaîne' : '◀ ▶ reculer / avancer · OK pause · ▼ options (audio, sous-titres…) · 0–9 aller à 0–90 %';
     $('p-epg').textContent = '';
     if (live) {
       var it = item;

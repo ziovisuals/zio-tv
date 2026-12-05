@@ -67,3 +67,10 @@ Le dossier `tizen/` contient un `config.xml` de base. Copie les fichiers de l'ap
 - `server.js` : serveur local et proxy (réécrit les playlists HLS)
 
 Les identifiants, les favoris et l'historique restent dans le navigateur (localStorage) de l'appareil.
+
+## Lecteur (1.4)
+
+- **Options** (▼ sur un film, ▶ sur une chaîne, touche bleue ou bouton ⚙ de la barre) : langue audio,
+  sous-titres, qualité, format d'image (ajusté / remplir / étiré) et arrêt automatique.
+- La langue audio, les sous-titres et le format choisis sont retenus pour les vidéos suivantes.
+- **Épisode suivant** : 15 s avant la fin, une carte propose l'épisode d'après (OK pour lancer, Retour pour ignorer).
