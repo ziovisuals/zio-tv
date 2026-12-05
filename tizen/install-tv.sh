@@ -98,7 +98,8 @@ SERIAL="$("$SDB" devices | awk -v ip="$TV_IP" 'index($1, ip) == 1 {print $1; exi
 [ -n "$SERIAL" ] || stop "TV introuvable. Vérifie : même Wi-Fi, mode développeur activé avec l'IP de ce Mac, TV redémarrée."
 
 etape "Installation sur la TV"
-"$TIZEN" install -n ZioTV.wgt -s "$SERIAL" -- "$ROOT/build/wgt" | tee /dev/stderr | grep -q "successfully installed" || stop "L'installation a échoué (voir le message ci-dessus)."
+OUT="$("$TIZEN" install -n ZioTV.wgt -s "$SERIAL" -- "$ROOT/build/wgt" 2>&1 || true)"; echo "$OUT"
+case "$OUT" in *"successfully installed"*) ;; *) stop "L'installation a échoué (voir le message ci-dessus)." ;; esac
 
 etape "Lancement de Zio TV"
 "$TIZEN" run -p "$APP_ID" -s "$SERIAL" || echo "  (lance-la depuis le menu Apps de la TV)"
