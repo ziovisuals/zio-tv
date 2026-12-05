@@ -34,6 +34,7 @@ var Sources = (function () {
       throw new Error('Requête bloquée par le navigateur (CORS). Lance l’app avec « node server.js ».');
     });
   }
+  S.getText = getText;
   function getJSON(url) { return getText(url).then(function (t) { try { return JSON.parse(t); } catch (e) { throw new Error('Réponse illisible du serveur'); } }); }
 
   // ---------- M3U ----------

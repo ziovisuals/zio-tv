@@ -124,3 +124,8 @@ Les identifiants, les favoris et l'historique restent dans le navigateur (localS
 - Lecteur : un format que hls.js ne sait pas lire (souvent HEVC / 4K) bascule tout de suite sur le
   lecteur intégré de la TV au lieu de réessayer 3 fois (~15 s perdues). Le lecteur qui a marché est
   retenu pour chaque chaîne : la fois suivante, elle démarre directement avec.
+
+## 1.14 — Onglet Matchs
+
+- Nouvel onglet **Matchs** : le programme foot de footao.tv (heure, équipes, compétition, chaînes) sur 4 jours, rafraîchi toutes les 30 min et gardé hors ligne.
+- Chaque chaîne est cherchée dans l'abonnement (« Canal+ Foot » → « FR| CANAL+ FOOT FHD ») : pastille blanche = trouvée, grisée = absente. OK sur un match lance la meilleure chaîne trouvée.

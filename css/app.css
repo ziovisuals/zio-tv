@@ -397,3 +397,24 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 
 /* Logos de chaînes : jamais agrandis au-delà de leur taille réelle (ils restent nets) */
 .card.square .art img { width: auto; height: auto; max-width: 70%; max-height: 70%; }
+
+/* ---------- Matchs à la TV ---------- */
+.matches { padding: 0 var(--pad) 4rem; }
+.match-day { font-size: 1.65rem; font-weight: 700; letter-spacing: -.02em; margin: 1.6rem 0 1rem; }
+.match-list { display: flex; flex-direction: column; gap: .7rem; }
+.match { display: grid; grid-template-columns: 9rem 1fr auto; align-items: center; gap: 2rem; width: 100%; text-align: left;
+  padding: 1.1rem 1.6rem; border-radius: 1.3rem; background: rgba(255,255,255,.06); cursor: pointer; transition: background .15s, transform .2s var(--ease); }
+.match.focused { background: #fff; color: #000; transform: scale(1.015); }
+.m-time { font-size: 1.9rem; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.m-time i { font-style: normal; font-size: .95rem; font-weight: 800; letter-spacing: .06em; padding: .3rem .6rem; border-radius: .5rem; background: var(--live); color: #fff; }
+.m-teams { display: flex; align-items: baseline; flex-wrap: wrap; gap: .3rem .7rem; font-size: 1.5rem; min-width: 0; }
+.m-teams b { font-weight: 700; }
+.m-teams em { font-style: normal; font-size: 1.1rem; color: var(--faint); }
+.match.focused .m-teams em, .match.focused .m-teams small { color: rgba(0,0,0,.55); }
+.m-teams small { flex-basis: 100%; font-size: 1.05rem; color: var(--muted); font-weight: 600; }
+.m-chans { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: flex-end; max-width: 34rem; }
+.m-ch { font-size: 1rem; font-weight: 700; padding: .35rem .7rem; border-radius: .6rem; background: rgba(255,255,255,.1); color: var(--muted); white-space: nowrap; }
+.m-ch.ok { background: rgba(255,255,255,.18); color: var(--text); }
+.m-ch.ko { opacity: .45; text-decoration: line-through; }
+.match.focused .m-ch { background: rgba(0,0,0,.08); color: #000; }
+.match.focused .m-ch.ok { background: #000; color: #fff; }

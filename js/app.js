@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.13.1';
+  var VERSION = '1.14.0';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -78,7 +78,7 @@ var App = (function () {
     var y = main.scrollTop;
     main.innerHTML = ''; A.moreCheck = null;
     if (!keepFocus) { main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter'); }
-    ({ home: home, live: live, movies: function () { catalog('movies'); }, series: function () { catalog('series'); }, mylist: mylist, search: search, settings: settings }[A.tab] || home)();
+    ({ home: home, live: live, sport: sport, movies: function () { catalog('movies'); }, series: function () { catalog('series'); }, mylist: mylist, search: search, settings: settings }[A.tab] || home)();
     if (keepFocus) {
       main.scrollTop = y;
       var el = key && main.querySelector('[data-key="' + CSS.escape(key) + '"]');
@@ -346,6 +346,57 @@ var App = (function () {
     }
     fill();
     lay.appendChild(side); lay.appendChild(grid); main.appendChild(lay);
+  }
+
+  // ---------- Matchs à la TV (programme footao.tv) ----------
+  function matchTime(m) { return new Date(m.start).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
+  function dayLabel(t) {
+    var d = new Date(t), today = new Date(); today.setHours(0, 0, 0, 0);
+    var diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - today) / 86400000);
+    if (diff === 0) return 'Aujourd’hui'; if (diff === 1) return 'Demain';
+    var s = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+  // Lance le match : première chaîne du programme trouvée dans l'abonnement.
+  A.playMatch = function (m) {
+    UI.toast('Recherche de la chaîne…');
+    Promise.all(m.channels.map(function (c) { return Sport.find(c); })).then(function (found) {
+      var ok = found.filter(Boolean);
+      if (!ok.length) return UI.toast(m.channels.length ? 'Pas dans ton abonnement : ' + m.channels.join(', ') : 'Chaîne inconnue pour ce match');
+      Sources.group('live', ok[0].group).then(function (l) { Player.open(ok[0], l.length ? l : ok); }, function () { Player.open(ok[0], ok); });
+    }, function (e) { UI.toast('Chaînes indisponibles : ' + e.message); });
+  };
+  function sport() {
+    main.appendChild(UI.el('h1', 'page-title', 'Matchs à la TV'));
+    var box = UI.el('div', 'matches'); box.innerHTML = '<div class="empty">Chargement du programme…</div>'; main.appendChild(box);
+    var token = A.sportToken = {};
+    Sport.load().then(function (list) {
+      if (A.sportToken !== token || !document.body.contains(box)) return;
+      var now = Date.now(), lim = now + 4 * 86400000;
+      var show = list.filter(function (m) { return !m.done && m.start + 115 * 60000 > now && m.start < lim; });
+      box.innerHTML = '';
+      if (!show.length) { box.innerHTML = '<div class="empty">Aucun match annoncé pour les prochains jours.</div>'; return; }
+      var day = '', grp, chips = {};
+      show.forEach(function (m) {
+        var dl = dayLabel(m.start);
+        if (dl !== day) { day = dl; box.appendChild(UI.el('h2', 'match-day', esc(dl))); grp = UI.el('div', 'match-list'); grp.setAttribute('data-group', 'matches:' + dl); box.appendChild(grp); }
+        var live = Sport.isLive(m, now);
+        var b = UI.el('button', 'match focusable' + (live ? ' live' : ''));
+        b.innerHTML = '<span class="m-time">' + (live ? '<i>EN DIRECT</i>' : matchTime(m)) + '</span>' +
+          '<span class="m-teams"><b>' + esc(m.home) + '</b>' + (m.away ? '<em>contre</em><b>' + esc(m.away) + '</b>' : '') + (m.comp ? '<small>' + esc(m.comp) + '</small>' : '') + '</span>' +
+          '<span class="m-chans">' + m.channels.map(function (c) { return '<span class="m-ch" data-ch="' + esc(c) + '">' + esc(c) + '</span>'; }).join('') + '</span>';
+        b.onclick = function () { A.playMatch(m); };
+        grp.appendChild(b);
+        m.channels.forEach(function (c) { chips[c] = 1; });
+      });
+      if (!Nav.current || !document.body.contains(Nav.current)) { var f = box.querySelector('.match'); if (f) Nav.focus(f); }
+      // Chaînes présentes dans l'abonnement : en blanc ; absentes : barrées.
+      Object.keys(chips).forEach(function (c) {
+        Sport.find(c).then(function (it) {
+          if (A.sportToken !== token) return;
+          box.querySelectorAll('.m-ch').forEach(function (el) { if (el.getAttribute('data-ch') === c) el.classList.add(it ? 'ok' : 'ko'); });
+        });
+      });
+    }, function (e) { if (document.body.contains(box)) box.innerHTML = '<div class="empty">Programme indisponible (' + esc(e.message) + ').</div>'; });
   }
 
   // ---------- Ma liste ----------
