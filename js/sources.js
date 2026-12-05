@@ -153,6 +153,28 @@ var Sources = (function () {
     if (extra) Object.keys(extra).forEach(function (k) { u += '&' + k + '=' + encodeURIComponent(extra[k]); });
     return getJSON(u);
   }
+  // Infos d'abonnement renvoyées par le serveur Xtream (date d'expiration, connexions…).
+  S.account = function (u) {
+    if (!u) return null;
+    var exp = +u.exp_date > 0 ? +u.exp_date * 1000 : null;
+    return { status: String(u.status || ''), exp: exp, max: +u.max_connections || 0, active: +u.active_cons || 0,
+      trial: String(u.is_trial) === '1', created: +u.created_at > 0 ? +u.created_at * 1000 : null, at: Date.now() };
+  };
+  // Phrase courte : « Expire le 12 mars 2027 · dans 97 jours »
+  S.accountText = function (a) {
+    if (!a) return '';
+    var parts = [];
+    if (a.exp) {
+      var days = Math.ceil((a.exp - Date.now()) / 86400000);
+      var d = new Date(a.exp).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+      parts.push(days < 0 ? 'Expiré depuis le ' + d : 'Expire le ' + d + ' · ' + (days === 0 ? 'aujourd’hui' : days === 1 ? 'demain' : 'dans ' + days + ' jours'));
+    } else parts.push('Sans date d’expiration');
+    if (a.max) parts.push(a.max + ' connexion' + (a.max > 1 ? 's' : '') + ' max' + (a.active ? ' (' + a.active + ' en cours)' : ''));
+    if (a.trial) parts.push('essai');
+    if (a.status && !/^active$/i.test(a.status)) parts.push('statut : ' + a.status);
+    return parts.join(' · ');
+  };
+  S.daysLeft = function (a) { return a && a.exp ? Math.ceil((a.exp - Date.now()) / 86400000) : null; };
   function xtUrl(kind, id, ext) { var x = S.xt; return x.base + '/' + kind + '/' + encodeURIComponent(x.user) + '/' + encodeURIComponent(x.pass) + '/' + id + '.' + ext; }
   function catMap(arr) { var m = {}; (arr || []).forEach(function (c) { m[c.category_id] = c.category_name; }); return m; }
   function asArr(v) { return Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.values(v) : []); }
@@ -163,6 +185,7 @@ var Sources = (function () {
     return xtApi('').then(function (info) {
       if (!info || !info.user_info || String(info.user_info.auth) !== '1') throw new Error('Identifiants refusés par le serveur');
       S.xt.info = info.user_info;
+      Store.set('account', S.account(info.user_info));
       progress('Chargement des chaînes, films et séries…');
       return Promise.all([
         xtApi('get_live_categories'), xtApi('get_live_streams'),

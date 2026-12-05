@@ -84,3 +84,9 @@ Les identifiants, les favoris et l'historique restent dans le navigateur (localS
 - **À l'installation** : `install-tv.sh` demande de coller le lien de l'abonnement (get.php?username=…&password=… ou lien M3U).
   Il est mis uniquement dans le paquet installé sur la TV (dossier `build/`, jamais publié) et configure l'app au premier lancement.
 - **Dans l'app** : Réglages → Xtream Codes → « Lien complet » remplit serveur, utilisateur et mot de passe d'un coup.
+
+## 1.7 — Date d'expiration de l'abonnement
+- *Réglages → Xtream Codes* affiche un bloc « Abonnement » : date d'expiration, jours restants,
+  connexions max (et en cours), essai éventuel. Il passe en orange à 7 jours ou moins.
+- Un message s'affiche au démarrage quand l'abonnement expire dans 7 jours ou moins, ou a expiré.
+- L'info vient du serveur Xtream (`player_api.php`) à chaque chargement des chaînes.

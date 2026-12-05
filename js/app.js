@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.6.0';
+  var VERSION = '1.7.0';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -22,6 +22,10 @@ var App = (function () {
         var pr = Store.prefs(), last = pr.autoplay && Sources.lib.live.find(function (c) { return c.key === pr.lastChannel; });
         if (last) Player.open(last, Sources.lib.live.filter(function (c) { return c.group === last.group; }));
       }, function (e) { A.go('settings'); setStatus(e.message, 'err'); })
+      .then(function () {
+        var src = Store.source(), acc = src && src.type === 'xtream' && Store.get('account', null), left = Sources.daysLeft(acc);
+        if (left !== null && left <= 7) setTimeout(function () { UI.toast(left < 0 ? 'Ton abonnement a expiré' : left === 0 ? 'Ton abonnement expire aujourd’hui' : 'Ton abonnement expire dans ' + left + ' jour' + (left > 1 ? 's' : '')); }, 1200);
+      })
       .then(function () { $('splash').classList.add('gone'); setTimeout(function () { Nav.focus(Nav.all().filter(function (el) { return !el.closest('#tabbar'); })[0] || Nav.all()[0]); }, 50); });
   };
   function splashStatus(m) { $('splash-status').textContent = m; }
@@ -401,12 +405,18 @@ var App = (function () {
       var candidate = Object.assign({}, form);
       loadSource(candidate, setStatus, true).then(function (lib) {
         Store.setSource(candidate);
-        setStatus('OK : ' + lib.live.length + ' chaînes, ' + lib.movies.length + ' films, ' + lib.series.length + ' séries.', 'ok');
+        var a = candidate.type === 'xtream' && Store.get('account', null);
+        setStatus('OK : ' + lib.live.length + ' chaînes, ' + lib.movies.length + ' films, ' + lib.series.length + ' séries.' + (a ? ' ' + Sources.accountText(a) + '.' : ''), 'ok');
         UI.toast('Source chargée');
       }, function (e) { setStatus(e.message, 'err'); });
     };
     p1.appendChild(go);
     p1.appendChild(UI.el('div', 'status', '')).id = 'status';
+    var acc = Store.get('account', null), cur = Store.source();
+    if (acc && cur && cur.type === 'xtream' && form.type === 'xtream') {
+      var left = Sources.daysLeft(acc);
+      p1.appendChild(UI.el('div', 'account' + (left !== null && left <= 7 ? ' warn' : ''), '<b>Abonnement</b><span>' + esc(Sources.accountText(acc)) + '</span>'));
+    }
     p1.appendChild(UI.el('p', 'note', 'Zio TV ne fournit aucun contenu : c’est un lecteur pour ta propre playlist. Les identifiants restent sur cet appareil.'));
     s.appendChild(p1);
 
