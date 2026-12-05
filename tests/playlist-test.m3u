@@ -1,0 +1,25 @@
+#EXTM3U
+# Playlist de test de Zio TV : uniquement des flux gratuits publiés par les chaînes elles-mêmes,
+# et des films libres (Blender Foundation). Vérifiés le 05/12/2026, ils peuvent changer.
+
+#EXTINF:-1 tvg-id="TV5MondeInfo.fr@SD" tvg-chno="2" tvg-logo="https://i.imgur.com/AJx5Fy2.png" group-title="Info",TV5Monde Info
+https://ott.tv5monde.com/Content/HLS/Live/channel(info)/variant.m3u8
+#EXTINF:-1 tvg-id="DWEnglish.de" tvg-chno="4" group-title="Info",DW English
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 ZioTV-test
+https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/index.m3u8
+#EXTINF:-1 tvg-id="RedBullTV.at" tvg-chno="6" tvg-logo="https://images.pluto.tv/channels/5e7cb84a172a0f0007da69e4/colorLogoPNG.png" group-title="Sport",Red Bull TV
+https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8
+#EXTINF:-1 tvg-chno="7" group-title="Tests",Mire (test multi-débits)
+https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
+#EXTINF:-1 tvg-chno="8" group-title="Tests",Chaîne en panne (test des relances)
+https://example.invalid/live/user/pass/999.ts
+
+#EXTINF:-1 tvg-type="movie" group-title="Films libres",Big Buck Bunny (2008)
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+#EXTINF:-1 tvg-type="movie" group-title="Films libres",Tears of Steel (2012)
+https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8
+
+#EXTINF:-1 tvg-type="series" group-title="Séries libres",Open Movies S01 E01
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+#EXTINF:-1 tvg-type="series" group-title="Séries libres",Open Movies S01 E02
+https://test-streams.mux.dev/tos_ismc/main.m3u8

@@ -1,0 +1,131 @@
+// Briques d'interface : vignettes, rangées, Top Shelf, notifications.
+var UI = (function () {
+  var U = { items: new WeakMap() };
+
+  U.esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  U.el = function (tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+
+  // Dégradé stable tiré du nom, pour les éléments sans image.
+  U.tint = function (name) {
+    var h = 0; name = String(name || ''); for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+    var a = h % 360, b = (a + 40 + (h >> 8) % 60) % 360;
+    return 'linear-gradient(135deg, hsl(' + a + ' 55% 38%), hsl(' + b + ' 60% 18%))';
+  };
+
+  U.image = function (it) { return it.backdrop || it.poster || it.logo || ''; };
+
+  // variant : 'wide' (16/9), 'poster' (2/3), 'square' (logo de chaîne)
+  U.card = function (it, variant, onOpen, sub) {
+    variant = variant || 'wide';
+    var c = U.el('div', 'card focusable ' + variant);
+    var art = U.el('div', 'art');
+    art.style.background = U.tint(it.name);
+    var img = variant === 'square' ? it.logo : variant === 'poster' ? (it.poster || it.logo) : (it.backdrop || it.poster || it.logo);
+    var nm = Sources.shortGroup(it.name);
+    var fb = U.el('div', 'fallback', U.esc(variant === 'square' ? initials(nm) : nm));
+    art.appendChild(fb);
+    if (img) {
+      var im = new Image(); im.loading = 'lazy'; im.decoding = 'async'; im.alt = '';
+      im.onload = function () { fb.remove(); if (variant === 'square') art.style.background = 'rgba(255,255,255,.07)'; };
+      im.onerror = function () { im.remove(); };
+      im.src = img; art.insertBefore(im, fb);
+    }
+    if (it.type === 'live' && variant !== 'square') art.appendChild(U.el('div', 'badge', 'DIRECT'));
+    if (Store.isFav(it.key)) art.appendChild(U.el('div', 'fav', '★'));
+    var h = Store.progress(it.key);
+    if (h && h.dur && h.pos > 0) { var bar = U.el('div', 'bar'); bar.innerHTML = '<i style="width:' + Math.min(100, h.pos / h.dur * 100) + '%"></i>'; art.appendChild(bar); art.classList.add('has-bar'); }
+    // Vignette large : titre posé sur l'image, comme les épisodes sur Apple TV.
+    if (variant === 'wide') art.appendChild(U.el('div', 'cap', '<small>' + U.esc(sub || kindLabel(it)) + '</small><b>' + U.esc(nm) + '</b>'));
+    art.appendChild(U.el('div', 'sheen'));
+    c.appendChild(art);
+    c.appendChild(U.el('div', 'card-label', U.esc(nm) + (sub ? '<small>' + U.esc(sub) + '</small>' : '')));
+    U.items.set(c, it); c.setAttribute('data-key', it.key);
+    c.addEventListener('click', function () { onOpen(it); });
+    return c;
+  };
+  function kindLabel(it) { return it.type === 'live' ? (Sources.shortGroup(it.group || '') || 'Direct') : it.type === 'episode' ? (it.seriesName || 'Épisode') : it.type === 'series' ? 'Série' : 'Film'; }
+  function initials(n) { return String(n || '?').replace(/\b(HD|FHD|UHD|4K|SD|FR|\|.*?\|)\b/gi, '').trim().split(/\s+/).slice(0, 2).map(function (w) { return w[0]; }).join('').toUpperCase(); }
+
+  U.row = function (title, items, variant, onOpen, opts) {
+    opts = opts || {};
+    var r = U.el('section', 'row');
+    r.appendChild(U.el('h2', 'row-title', U.esc(title) + (opts.count ? ' <small>' + opts.count + '</small>' : '')));
+    var shelf = U.el('div', 'shelf'); shelf.setAttribute('data-group', 'row:' + title);
+    items.slice(0, opts.max || 40).forEach(function (it) { shelf.appendChild(U.card(it, variant, onOpen, opts.sub ? opts.sub(it) : '')); });
+    r.appendChild(shelf);
+    return r;
+  };
+
+  // Top Shelf plein écran : image en fond, titre, infos, bouton Lire blanc et boutons ronds.
+  var ICON = {
+    play: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15l13-7.5z"/></svg>',
+    plus: '<svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>',
+    check: '<svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="1.6" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M12 11v7"/></svg>'
+  };
+  U.icon = ICON;
+  // Qualité devinée depuis le nom (« TF1 FHD », « Film 4K »…)
+  U.quality = function (it) { var m = /\b(4K|UHD|FHD|HD|SD)\b/i.exec(it.name || ''); return m ? m[1].toUpperCase() : ''; };
+
+  U.hero = function (items, onPlay, onInfo) {
+    var h = U.el('section', 'hero'), i = 0, timer;
+    items.forEach(function (it, k) {
+      var s = U.el('div', 'hero-slide' + (k === 0 ? ' on' : ''));
+      var img = it.backdrop || it.poster || it.logo;
+      var fit = !it.backdrop && !it.poster && it.logo ? '74% 44% / 26rem no-repeat' : 'center 22% / cover no-repeat';
+      s.style.background = img ? fit + ' url("' + String(img).replace(/"/g, '%22') + '"), ' + U.tint(it.name) : U.tint(it.name);
+      h.appendChild(s);
+    });
+    var info = U.el('div', 'hero-info');
+    info.innerHTML = '<div class="hero-kicker"></div><div class="hero-title"></div><div class="hero-meta"></div><div class="hero-text"></div>';
+    var row = U.el('div', 'btn-row'); row.setAttribute('data-group', 'hero');
+    var play = U.el('button', 'btn primary focusable', ICON.play + '<span>Lire</span>');
+    var fav = U.el('button', 'btn round focusable');
+    var more = U.el('button', 'btn round focusable', ICON.info);
+    play.onclick = function () { onPlay(items[i]); };
+    more.onclick = function () { onInfo(items[i]); };
+    fav.onclick = function () { var on = Store.toggleFav(items[i]); paintFav(); U.toast(on ? 'Ajouté à Ma liste' : 'Retiré de Ma liste'); };
+    row.appendChild(play); row.appendChild(fav); if (onInfo) row.appendChild(more);
+    info.appendChild(row); h.appendChild(info);
+    var dots = U.el('div', 'hero-dots'); if (items.length > 1) items.forEach(function () { dots.appendChild(U.el('i')); }); h.appendChild(dots);
+    function paintFav() { var on = Store.isFav(items[i].key); fav.innerHTML = on ? ICON.check : ICON.plus; fav.title = on ? 'Dans Ma liste' : 'Ajouter à Ma liste'; }
+    function show(k) {
+      i = k;
+      h.querySelectorAll('.hero-slide').forEach(function (s, n) { s.classList.toggle('on', n === k); });
+      dots.querySelectorAll('i').forEach(function (d, n) { d.classList.toggle('on', n === k); });
+      var it = items[k], live = it.type === 'live';
+      info.querySelector('.hero-kicker').innerHTML = live ? '<span class="dot"></span>En direct' : it.type === 'series' ? 'Série' : it.type === 'episode' ? 'Reprendre' : 'Film';
+      info.querySelector('.hero-title').textContent = Sources.shortGroup(it.name);
+      var meta = [live ? Sources.shortGroup(it.group || '') : '', it.genre, it.year, it.duration].filter(Boolean).map(U.esc);
+      var q = U.quality(it), tags = (live ? '<span class="tag live">DIRECT</span>' : '') + (q ? '<span class="tag">' + q + '</span>' : '');
+      info.querySelector('.hero-meta').innerHTML = meta.join('<span class="sep">·</span>') + (tags ? ' ' + tags : '');
+      info.querySelector('.hero-text').textContent = it.plot || (live ? 'Reprends la chaîne là où tu l’avais laissée.' : '');
+      play.querySelector('span').textContent = live ? 'Regarder' : it.type === 'series' ? 'Voir la série' : 'Lire';
+      more.style.display = live ? 'none' : '';
+      paintFav();
+      info.classList.remove('in'); void info.offsetWidth; info.classList.add('in');
+    }
+    show(0);
+    if (items.length > 1) timer = setInterval(function () { if (!document.body.contains(h)) return clearInterval(timer); if (!h.contains(Nav.current)) show((i + 1) % items.length); }, 8000);
+    return h;
+  };
+
+  var toastTimer;
+  U.toast = function (msg) {
+    var t = document.getElementById('toast');
+    t.textContent = msg; t.classList.remove('hidden');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.add('hidden'); }, 2400);
+  };
+
+  // Le fond d'ambiance prend la couleur de ce qui est sélectionné.
+  var ambTimer;
+  U.ambient = function (it) {
+    clearTimeout(ambTimer);
+    ambTimer = setTimeout(function () {
+      var a = document.getElementById('ambient'), img = it && U.image(it);
+      a.style.background = img ? 'center / cover no-repeat url("' + String(img).replace(/"/g, '%22') + '"), ' + U.tint(it.name) : (it ? U.tint(it.name) : 'none');
+    }, 180);
+  };
+
+  return U;
+})();

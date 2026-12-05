@@ -1,0 +1,69 @@
+# Zio TV
+
+Lecteur IPTV à l'interface inspirée de tvOS, fait pour la télécommande : grandes vignettes qui se soulèvent quand on les sélectionne, fond d'ambiance flouté, Top Shelf, barre d'onglets en verre dépoli.
+
+Zio TV **ne fournit aucun contenu**. C'est seulement un lecteur pour ta propre source : compte Xtream Codes, lien M3U ou fichier M3U. Le mode Démo utilise des flux de test publics.
+
+## Lancer sur l'ordi
+
+```bash
+node server.js
+```
+
+Puis ouvre http://localhost:8080. Il faut Node 18 ou plus récent, et aucune dépendance n'est à installer.
+
+Le petit serveur relaie les requêtes vers ton fournisseur. Sans lui, le navigateur bloque la plupart des sources (CORS, http/https). Pour l'ouvrir depuis la TV ou un autre appareil du réseau :
+
+```bash
+HOST=0.0.0.0 node server.js
+```
+
+## Tester sans abonnement
+
+`tests/playlist-test.m3u` contient seulement des flux gratuits publiés par les chaînes elles-mêmes (TV5Monde Info, DW, Red Bull TV), une mire, une chaîne volontairement en panne, et deux films libres de la Blender Foundation (aussi en série). Dans **Réglages > Lien M3U**, appuie sur « Remplir avec la playlist de test », puis sur « Charger la source ». Ces flux ont été vérifiés le 05/12/2026 et peuvent changer.
+
+## Ce que l'app comprend dans une M3U
+
+- `tvg-logo`, `group-title`, `tvg-id`, `#EXTGRP`
+- `#EXTVLCOPT:http-user-agent=` / `http-referrer=` (ou les mêmes en attributs) : envoyés par le proxy
+- `tvg-type="movie"` ou `"series"`, sinon les chemins `/movie/` et `/series/` des comptes Xtream
+- Séries : les épisodes « Nom S01 E02 » sont regroupés en saisons
+- Lien Xtream en `.ts` : l'app essaie aussi le `.m3u8` (et inversement) en secours
+
+La bibliothèque est gardée en cache (IndexedDB) : l'app s'ouvre tout de suite et rafraîchit la playlist en arrière-plan. Dans **Réglages > Au démarrage**, tu peux choisir d'ouvrir directement la dernière chaîne regardée.
+
+## Télécommande / clavier
+
+| Touche | Dans les menus | Direct | Film / épisode |
+|---|---|---|---|
+| Flèches | se déplacer | ▲▼ zapper · ◀ liste des chaînes | ◀▶ -10 s / +10 s (cumulables) |
+| OK / Entrée | ouvrir | infos | pause |
+| Retour / Échap | revenir, puis onglets | quitter | quitter (la position est gardée) |
+| 0 | — | chaîne précédente | aller au début |
+| 1–9 | — | taper un n° de chaîne | aller à 10–90 % |
+| F / rouge | ajouter à Ma liste | idem | idem |
+| D / jaune | — | écran de debug | écran de debug |
+| / | recherche | — | — |
+
+## Comment le lecteur tient le coup
+
+- **Une seule file d'actions** autour du lecteur : on ne lance jamais deux chargements en même temps.
+- **Chien de garde** : si l'image reste figée plus de 9 s, ou si le flux ne démarre pas en 20 s, il relance.
+- **Relances à délais croissants** (1 s, 2 s, 4 s…). Après 3 échecs, il passe au **.ts de secours** (Xtream), puis affiche « Flux indisponible » (OK pour réessayer).
+- **Buffer court au démarrage** (8 s), pour que ça démarre vite, et **plus long après une coupure** (30 s).
+- Moteurs : hls.js pour le HLS, mpegts.js pour le .ts, et le lecteur natif pour le reste (mp4, mkv selon la TV).
+
+## Sur une TV Samsung (Tizen)
+
+Le dossier `tizen/` contient un `config.xml` de base. Copie les fichiers de l'app dans un projet « Web Application » de Tizen Studio, remplace le `config.xml`, signe le projet avec ton certificat Samsung, puis installe-le sur la TV en mode développeur. Dans l'app Tizen packagée, le CORS ne bloque plus : laisse le réglage « Proxy local » sur Auto (il se désactive tout seul).
+
+## Fichiers
+
+- `index.html`, `css/app.css` : l'interface
+- `js/nav.js` : navigation spatiale à la télécommande
+- `js/sources.js` : M3U, Xtream (chaînes, films, séries, programme en cours), démo
+- `js/player.js` : lecteur robuste et écran de debug
+- `js/app.js` : pages, fiche détail, réglages
+- `server.js` : serveur local et proxy (réécrit les playlists HLS)
+
+Les identifiants, les favoris et l'historique restent dans le navigateur (localStorage) de l'appareil.

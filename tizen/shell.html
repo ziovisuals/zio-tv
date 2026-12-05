@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zio TV</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b0b0f; color: #f5f5f7; font-family: -apple-system, Helvetica, Arial, sans-serif; overflow: hidden; }
+    #boot { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 1.5rem; }
+    #boot b { font-size: 6vw; letter-spacing: -.04em; }
+    #boot b span { margin-left: .4vw; padding: 0 1vw; border-radius: 1vw; background: #fff; color: #000; }
+    #boot i { font-style: normal; color: rgba(235,235,245,.6); font-size: 1.4vw; }
+  </style>
+</head>
+<body>
+  <div id="boot"><b>Zio<span>TV</span></b><i id="boot-msg">Mise à jour…</i></div>
+  <script>
+  // Coquille Zio TV pour Samsung : charge la dernière version publiée en ligne,
+  // et à défaut la copie intégrée au paquet (dossier app/).
+  window.ZIOTV_SHELL = true;
+  (function () {
+    var REMOTE = '__ZIOTV_URL__';                       // remplacé à la construction
+    try { REMOTE = localStorage.getItem('ziotv.remote') || REMOTE; } catch (e) {}
+    if (REMOTE.indexOf('__') === 0) REMOTE = '';
+    if (REMOTE && REMOTE.slice(-1) !== '/') REMOTE += '/';
+
+    function get(url, timeout, ok, ko) {
+      var x = new XMLHttpRequest(), done = false;
+      var t = setTimeout(function () { if (!done) { done = true; x.abort(); ko('délai dépassé'); } }, timeout);
+      x.onreadystatechange = function () {
+        if (x.readyState !== 4 || done) return;
+        done = true; clearTimeout(t);
+        // status 0 = fichier local du paquet sur Tizen
+        if ((x.status >= 200 && x.status < 300) || (x.status === 0 && x.responseText)) ok(x.responseText); else ko('HTTP ' + x.status);
+      };
+      try { x.open('GET', url, true); x.send(); } catch (e) { done = true; clearTimeout(t); ko(e.message); }
+    }
+
+    // Recopie le <body> de l'app puis charge ses feuilles de style et scripts, dans l'ordre.
+    function mount(html, base, origin) {
+      var doc = new DOMParser().parseFromString(html, 'text/html');
+      var abs = function (u) { return /^https?:\/\//i.test(u) ? u : base + u; };
+      var bust = origin === 'en ligne' ? '?t=' + Date.now() : '';
+      Array.prototype.forEach.call(doc.querySelectorAll('link[rel="stylesheet"]'), function (l) {
+        var n = document.createElement('link'); n.rel = 'stylesheet'; n.href = abs(l.getAttribute('href')) + bust; document.head.appendChild(n);
+      });
+      var scripts = Array.prototype.map.call(doc.querySelectorAll('script[src]'), function (s) { return abs(s.getAttribute('src')); });
+      Array.prototype.forEach.call(doc.body.querySelectorAll('script'), function (s) { s.remove(); });
+      window.ZIOTV_ORIGIN = origin;
+      (function next(i) {
+        if (i >= scripts.length) {
+          var boot = document.getElementById('boot'); if (boot) boot.remove();
+          document.body.innerHTML = doc.body.innerHTML;
+          if (window.App && App.boot) App.boot();
+          return;
+        }
+        var s = document.createElement('script');
+        s.src = scripts[i] + (/^https?:\/\/cdn\./i.test(scripts[i]) ? '' : bust);
+        s.onload = function () { next(i + 1); };
+        s.onerror = function () { if (origin === 'en ligne') local('script ' + scripts[i]); else next(i + 1); };
+        document.head.appendChild(s);
+      })(0);
+    }
+
+    var failedOnce = false;
+    function local(why) {
+      if (failedOnce) return; failedOnce = true;
+      document.getElementById('boot-msg') && (document.getElementById('boot-msg').textContent = 'Hors ligne : version intégrée');
+      window.ZIOTV_OFFLINE_REASON = why;
+      get('app/index.html', 5000, function (html) { mount(html, 'app/', 'intégrée'); }, function (e) {
+        document.getElementById('boot-msg').textContent = 'Impossible de démarrer (' + e + ')';
+      });
+    }
+
+    if (!REMOTE) return local('aucune adresse en ligne');
+    get(REMOTE + 'index.html?t=' + Date.now(), 6000, function (html) { mount(html, REMOTE, 'en ligne'); }, local);
+  })();
+  </script>
+</body>
+</html>
