@@ -389,3 +389,8 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 .lite .row { content-visibility: auto; contain-intrinsic-size: auto 26rem; }
 .lite .grid .card { content-visibility: auto; contain-intrinsic-size: auto 18rem; }
 .lite .art { background: #1b1b21 !important; }
+
+/* Logo en haut à gauche de la barre */
+.brand { position: absolute; left: var(--pad); top: .35rem; display: flex; align-items: center; font-size: 2.3rem; font-weight: 800; letter-spacing: -.05em; line-height: 1;
+  text-shadow: 0 .2rem 1.2rem rgba(0,0,0,.45); }
+.brand span { margin-left: .35rem; padding: .12rem .6rem .18rem; border-radius: .75rem; background: #fff; color: #000; font-size: 1.95rem; text-shadow: none; }
