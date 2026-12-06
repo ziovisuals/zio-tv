@@ -21,13 +21,13 @@ Code relu en entier, puis chaque écran testé dans le navigateur avec un faux a
 1. ✅ *Fait en 1.16* — **Guide TV (grille)** : toutes les chaînes d'une catégorie avec les programmes des prochaines heures. L'abonnement Xtream le fournit déjà (`get_short_epg` / `xmltv.php`).
 2. ✅ *Fait en 1.16* — **Replay (catch-up)** : beaucoup de chaînes Xtream gardent 1 à 7 jours (`tv_archive`). Revoir un match ou un JT depuis le guide.
 3. ✅ *Fait en 1.16* — **Matchs sur l'accueil** : une rangée « En direct maintenant » avec les matchs en cours dont la chaîne est dans l'abonnement, plus un **rappel** (« Le match commence dans 5 min — OK pour y aller »).
-4. **Masquer des catégories** et **code parental** : cacher les catégories inutiles (pays, adultes) dans Direct / Films / Séries et sur l'accueil.
+4. ✅ *Fait en 1.17 (sans code parental)* — **Masquer des catégories** et **code parental** : cacher les catégories inutiles (pays, adultes) dans Direct / Films / Séries et sur l'accueil.
 
 ### Confort
 5. **Favoris réordonnables** et numérotés : la chaîne 1 = ta première favorite, pour zapper aux chiffres.
 6. **Retour depuis le lecteur sans tout redessiner** : aujourd'hui l'accueil est reconstruit et le Top Shelf recharge ses images. Ne mettre à jour que « Reprendre » et « Chaînes récentes ».
 7. **Zapping dans les favoris** : ▲ ▼ dans le lecteur parcourent tes favoris quand la chaîne vient de Ma liste (déjà le cas), à étendre aux Matchs.
-8. **Historique effaçable** : retirer un film de « Reprendre » (bouton rouge, ou appui long).
+8. ✅ *Fait en 1.17* — **Historique effaçable** : retirer un film de « Reprendre » (bouton rouge, ou appui long).
 9. **Recherche plus légère** : la recherche télécharge tout le catalogue la première fois (lourd sur TV). Chercher d'abord dans les catégories déjà ouvertes, puis dans le reste.
 10. **Bande-annonce** dans la fiche film quand le serveur la donne (`youtube_trailer`).
 

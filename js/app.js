@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.16.0';
+  var VERSION = '1.17.0';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -17,6 +17,7 @@ var App = (function () {
   };
   A.boot = function () {
     main = $('main');
+    if (window.Mobile) Mobile.setup();
     A.applyFx();
     Nav.init(); Player.init();
     Nav.onFocus = onFocus; Nav.onBack = onBack; Nav.onAction = onAction;
@@ -39,7 +40,7 @@ var App = (function () {
         if (left !== null && left <= 7) setTimeout(function () { UI.toast(left < 0 ? 'Ton abonnement a expiré' : left === 0 ? 'Ton abonnement expire aujourd’hui' : 'Ton abonnement expire dans ' + left + ' jour' + (left > 1 ? 's' : '')); }, 1200);
       })
       .then(function () { return introDone; })
-      .then(function () { $('splash').classList.add('gone'); setTimeout(function () { Nav.focus(Nav.all().filter(function (el) { return !el.closest('#tabbar'); })[0] || Nav.all()[0]); }, 50); });
+      .then(function () { $('splash').classList.add('gone'); setTimeout(function () { Nav.focus(Nav.all().filter(function (el) { return !el.closest('#tabbar, #m-head'); })[0] || Nav.all()[0]); }, 50); });
   };
   function splashStatus(m) { $('splash-status').textContent = m; }
   // Avec un cache : on affiche tout de suite, puis on rafraîchit en arrière-plan.
@@ -138,6 +139,19 @@ var App = (function () {
   function onAction(a) {
     if (a === 'search') { A.go('search'); var i = main.querySelector('input'); if (i) { Nav.focus(i); i.focus(); } return; }
     if ((a === 'fav' || a === 'red') && Nav.current && Nav.current._m) return toggleReminder(Nav.current._m, Nav.current);
+    if ((a === 'fav' || a === 'red') && Nav.current && Nav.current._hide) {
+      var hd = Nav.current._hide, next = Nav.current.nextElementSibling || Nav.current.previousElementSibling, nk = next && next._hide;
+      toggleHidden(hd.kind, hd.name);
+      UI.toast('Catégorie masquée · Réglages pour la réafficher');
+      if (A.sel[hd.kind] === hd.name) A.sel[hd.kind] = nk ? nk.name : '__fav';
+      A.render(true);
+      var tgt = nk && Array.prototype.filter.call(main.querySelectorAll('.group'), function (x) { return x._hide && x._hide.name === nk.name; })[0];
+      if (tgt) Nav.focus(tgt);
+      return;
+    }
+    if ((a === 'yellow' || a === 'remove') && Nav.current && UI.items.get(Nav.current) && Store.progress(UI.items.get(Nav.current).key)) {
+      var hi = UI.items.get(Nav.current); Store.forget(hi.key); UI.toast('« ' + UI.name(hi) + ' » retiré de l’historique'); A.render(true); return;
+    }
     if (a === 'fav' || a === 'red') {
       var it = Nav.current && UI.items.get(Nav.current);
       if (!it) return;
@@ -196,7 +210,7 @@ var App = (function () {
     if (resume.length) main.appendChild(UI.row('Reprendre', resume, 'wide', function (it) { open()(it); }, { sub: function (it) { var h = Store.progress(it.key); return h && h.dur ? Math.round((h.dur - h.pos) / 60) + ' min restantes' : ''; } }));
     if (recentLive.length) main.appendChild(UI.row('Chaînes récentes', resolveLive(recentLive), 'square', open(L.live)));
     if (favs.length) main.appendChild(UI.row('Ma liste', favs, 'poster', open()));
-    var inL = function (kind) { var lg = A.lang(kind); return function (g) { return lg === '__all' || Sources.langOf(g.name) === lg; }; };
+    var inL = function (kind) { var lg = A.lang(kind); return function (g) { return (lg === '__all' || Sources.langOf(g.name) === lg) && !A.hidden(kind, g.name); }; };
     var lbl = function (kind, name) { return A.lang(kind) === '__all' ? name : Sources.shortGroup(name); };
     L.liveGroups.filter(inL('live')).slice(0, 4).forEach(function (g) {
       var items = L.live.filter(function (c) { return c.group === g.name; });
@@ -215,7 +229,7 @@ var App = (function () {
     A.homeToken = token;
     var resume = hist.filter(function (h) { return h.item.type !== 'live' && h.pos > 0; }).map(function (h) { return h.item; });
     var recentLive = hist.filter(function (h) { return h.item.type === 'live'; }).map(function (h) { return h.item; });
-    var inL = function (kind) { var lg = A.lang(kind); return function (g) { return lg === '__all' || Sources.langOf(g.name) === lg; }; };
+    var inL = function (kind) { var lg = A.lang(kind); return function (g) { return (lg === '__all' || Sources.langOf(g.name) === lg) && !A.hidden(kind, g.name); }; };
     var lbl = function (kind, name) { return A.lang(kind) === '__all' ? name : Sources.shortGroup(name); };
     var slot = function () { var d = UI.el('div', 'slot'); main.appendChild(d); return d; };
     var heroSlot = slot(), matchSlot = slot();
@@ -282,6 +296,19 @@ var App = (function () {
   function live() { browse('live', 'Direct', Sources.lib.live, Sources.lib.liveGroups, 'square'); }
   function catalog(kind) { browse(kind, kind === 'movies' ? 'Films' : 'Séries', Sources.lib[kind], Sources.lib[kind === 'movies' ? 'movieGroups' : 'seriesGroups'], 'poster'); }
 
+  // Catégories masquées (bouton rouge sur une catégorie) ; les catégories adultes le sont d'office.
+  var ADULT = /\b(adult[es]?|xxx|porn\w*|18\s?\+|\+\s?18|for adults|hot)\b/i;
+  A.hidden = function (kind, name) {
+    var p = Store.prefs(), h = (p.hidden && p.hidden[kind]) || [];
+    return h.indexOf(name) >= 0 || (p.adult !== 'show' && ADULT.test(name));
+  };
+  function toggleHidden(kind, name) {
+    var p = Store.prefs(), h = Object.assign({ live: [], movies: [], series: [] }, p.hidden || {}), l = (h[kind] || []).slice(), i = l.indexOf(name);
+    if (i >= 0) l.splice(i, 1); else l.push(name);
+    h[kind] = l; Store.setPref('hidden', h);
+    return i < 0;
+  }
+
   // Langue choisie (partagée entre Direct, Films et Séries). Par défaut : France si elle existe.
   A.lang = function (kind) {
     var langs = (Sources.lib.langs && Sources.lib.langs[kind]) || [], p = Store.prefs().lang;
@@ -293,6 +320,8 @@ var App = (function () {
     main.appendChild(UI.el('h1', 'page-title', title));
     if (!all.length) { main.appendChild(UI.el('div', 'empty', 'Rien ici pour cette source. Ajoute une playlist ou un compte Xtream dans <b>Réglages</b>.')); return; }
     var langs = (Sources.lib.langs && Sources.lib.langs[kind]) || [], lang = A.lang(kind);
+    // Une langue dont toutes les catégories sont masquées (adultes…) disparaît de la barre.
+    langs = langs.filter(function (l) { return l.code === lang || groups.some(function (g) { return Sources.langOf(g.name) === l.code && !A.hidden(kind, g.name); }); });
 
     // Barre des langues (seulement s'il y en a plusieurs).
     if (langs.length > 1) {
@@ -310,7 +339,7 @@ var App = (function () {
       main.appendChild(bar);
     }
 
-    var inLang = function (g) { return lang === '__all' || Sources.langOf(g) === lang; };
+    var inLang = function (g) { return (lang === '__all' || Sources.langOf(g) === lang) && !A.hidden(kind, g); };
     var shownGroups = groups.filter(function (g) { return inLang(g.name); });
     var lazy = !!Sources.lib.lazy;
     var pool = lazy ? [] : lang === '__all' ? all : all.filter(function (x) { return inLang(x.group); });
@@ -325,6 +354,7 @@ var App = (function () {
     if (!entries.some(function (e) { return e.id === A.sel[kind]; })) A.sel[kind] = lazy ? ((entries[1] || entries[0]).id) : '__all';
     entries.forEach(function (g) {
       var b = UI.el('button', 'group focusable' + (A.sel[kind] === g.id ? ' active' : ''), '<span>' + esc(g.name) + '</span><span>' + (g.count == null ? '' : g.count) + '</span>');
+      if (g.id !== '__all' && g.id !== '__fav') b._hide = { kind: kind, name: g.id };
       b.onclick = function () { A.sel[kind] = g.id; side.querySelectorAll('.group').forEach(function (x) { x.classList.toggle('active', x === b); }); fill(); var f = grid.querySelector('.focusable'); if (f) Nav.focus(f); };
       side.appendChild(b);
     });
@@ -381,7 +411,7 @@ var App = (function () {
     main.appendChild(UI.el('h1', 'page-title', 'Guide TV'));
     if (!Sources.xt) { main.appendChild(UI.el('div', 'empty', 'Le guide et le replay viennent d’un compte Xtream : ajoute-le dans <b>Réglages</b>.')); return; }
     var lang = A.lang('live');
-    var groups = Sources.lib.liveGroups.filter(function (g) { return lang === '__all' || Sources.langOf(g.name) === lang; });
+    var groups = Sources.lib.liveGroups.filter(function (g) { return (lang === '__all' || Sources.langOf(g.name) === lang) && !A.hidden('live', g.name); });
     var favs = Store.favs().filter(function (f) { return f.type === 'live'; });
     var entries = (favs.length ? [{ id: '__fav', name: '★ Favoris' }] : []).concat(groups.slice(0, 120).map(function (g) { return { id: g.name, name: lang === '__all' ? g.name : Sources.shortGroup(g.name) }; }));
     if (!entries.length) { main.appendChild(UI.el('div', 'empty', 'Aucune catégorie de chaînes.')); return; }
@@ -810,6 +840,23 @@ var App = (function () {
     p2.appendChild(UI.el('p', 'note', 'Proxy : ' + (Sources.useProxy ? 'actif (serveur Zio TV détecté)' : (window.ZIOTV_SHELL ? 'inutile dans l’app TV.' : 'inactif — sur l’ordi, lance « node server.js » puis ouvre http://localhost:8080.')) +
       ' Pendant la lecture : touche D ou bouton jaune pour l’écran de debug.'));
     s.appendChild(p2);
+
+    var pc = UI.el('div', 'settings-panel'); pc.innerHTML = '<h3>Catégories</h3>';
+    var tl = UI.el('button', 'toggle-line focusable');
+    var paintAdult = function () { tl.innerHTML = '<span>Catégories adultes</span><em>' + (Store.prefs().adult === 'show' ? 'Affichées' : 'Masquées') + '</em>'; };
+    tl.onclick = function () { Store.setPref('adult', Store.prefs().adult === 'show' ? 'hide' : 'show'); paintAdult(); };
+    paintAdult(); pc.appendChild(tl);
+    var hid = Store.prefs().hidden || {}, names = { live: 'Direct', movies: 'Films', series: 'Séries' }, any = false;
+    ['live', 'movies', 'series'].forEach(function (k) {
+      (hid[k] || []).forEach(function (n) {
+        any = true;
+        var b = UI.el('button', 'toggle-line focusable', '<span>' + esc(names[k] + ' · ' + n) + '</span><em>Réafficher</em>');
+        b.onclick = function () { toggleHidden(k, n); UI.toast('Catégorie réaffichée'); var nx = b.nextElementSibling || b.previousElementSibling; b.remove(); if (nx && nx.classList.contains('focusable')) Nav.focus(nx); };
+        pc.appendChild(b);
+      });
+    });
+    pc.appendChild(UI.el('p', 'note', any ? 'OK sur une catégorie pour la réafficher.' : 'Pour masquer une catégorie : dans Direct, Films ou Séries, bouton rouge (ou F) sur son nom dans la colonne de gauche.'));
+    s.appendChild(pc);
 
     if (Sources.xt && Sources.xt.info) {
       var i = Sources.xt.info, p3 = UI.el('div', 'settings-panel');

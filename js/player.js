@@ -391,6 +391,7 @@ var Player = (function () {
       video.currentTime = Math.max(0, Math.min(video.duration - 1, video.currentTime + seekAcc)); seekAcc = 0;
     }, 450);
   }
+  P.zap = function (d) { if (P.isOpen() && item && item.type === 'live') { zap(d); showOSD(); } };
   function zap(d) {
     if (list.length < 2) return;
     jump((idx + d + list.length) % list.length);

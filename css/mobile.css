@@ -1,0 +1,180 @@
+/* Zio TV sur téléphone. Tout est sous html.mobile : la TV et l'ordi ne changent pas. */
+html.mobile { font-size: 10px; --pad: 1.6rem; --radius: 1rem; --top: env(safe-area-inset-top, 0px); --bot: env(safe-area-inset-bottom, 0px);
+  -webkit-text-size-adjust: 100%; }
+html.mobile body { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; overscroll-behavior: none; }
+html.mobile input, html.mobile select, html.mobile textarea { -webkit-user-select: text; user-select: text; font-size: 16px; }
+
+/* ---------- En-tête et onglets du bas ---------- */
+html.mobile #m-head { position: fixed; top: 0; left: 0; right: 0; z-index: 21; display: flex; align-items: center; justify-content: space-between;
+  padding: calc(var(--top) + .6rem) 1.2rem .6rem var(--pad); transition: background .3s, box-shadow .3s; }
+html.mobile #m-head.solid { background: rgba(6,6,8,.72); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 1px 0 rgba(255,255,255,.06); }
+html.mobile #m-head .brand { position: static; font-size: 2.2rem; font-weight: 800; letter-spacing: -.04em; display: flex; align-items: center; }
+html.mobile #m-head .brand span { margin-left: .35rem; padding: .05rem .55rem .15rem; border-radius: .55rem; background: #fff; color: #000; font-size: 1.7rem; }
+html.mobile .m-icons { display: flex; gap: .2rem; }
+html.mobile .m-icons .tab { width: 4.2rem; height: 4.2rem; padding: 0; justify-content: center; border-radius: 50%; color: rgba(245,245,247,.85); }
+html.mobile .m-icons .tab svg { width: 2.3rem; height: 2.3rem; }
+html.mobile .m-icons .tab.active { color: var(--accent); background: rgba(255,255,255,.1); box-shadow: none; }
+
+html.mobile #tabbar { top: auto; bottom: 0; padding: 0; justify-content: stretch; }
+html.mobile #tabbar.tucked { transform: none; opacity: 1; }
+html.mobile #tabbar .brand, html.mobile #tabbar .clock { display: none; }
+html.mobile .tabs { flex: 1; justify-content: space-around; gap: 0; border-radius: 0; padding: .5rem .4rem calc(var(--bot) + .4rem);
+  background: rgba(14,14,18,.82); box-shadow: 0 -1px 0 rgba(255,255,255,.08); }
+html.mobile .tabs .tab { flex: 1; flex-direction: column; gap: .25rem; padding: .35rem 0; border-radius: .8rem; font-size: 1.05rem; font-weight: 600;
+  color: rgba(235,235,245,.55); background: none; box-shadow: none; transform: none; }
+html.mobile .tabs .tab svg { width: 2.5rem; height: 2.5rem; }
+html.mobile .tabs .tab.active { color: var(--accent); background: none; box-shadow: none; }
+html.mobile .tab.focused { transform: none; box-shadow: none; }
+html.mobile:not(.kbd) .tab.focused { color: inherit; background: none; }
+html.mobile:not(.kbd) .tab.active.focused { color: var(--accent); }
+
+/* ---------- Zone principale ---------- */
+html.mobile #main { padding: calc(var(--top) + 6rem) 0 calc(var(--bot) + 8.5rem); scroll-behavior: auto; -webkit-overflow-scrolling: touch; }
+html.mobile .page-title { font-size: 3rem; margin: 0 0 1.2rem; }
+html.mobile .empty { font-size: 1.5rem; padding: 3rem var(--pad); }
+html.mobile .row { margin-bottom: .6rem; }
+html.mobile .row-title { font-size: 1.9rem; }
+html.mobile .row-title small { font-size: 1.3rem; }
+html.mobile .shelf { gap: 1.1rem; padding: 1rem var(--pad) 1.6rem; scroll-snap-type: x mandatory; scroll-padding: 0 var(--pad); scroll-behavior: auto; }
+html.mobile .shelf > * { scroll-snap-align: start; }
+html.mobile .card { width: 27rem; }
+html.mobile .card.poster { width: 11.6rem; }
+html.mobile .card.square { width: 10.4rem; }
+html.mobile .card-label { font-size: 1.3rem; margin-top: .6rem; }
+html.mobile .card-label small { font-size: 1.15rem; }
+html.mobile .art .cap b { font-size: 1.6rem; }
+html.mobile .art .cap small { font-size: 1.1rem; }
+
+/* Pas d'effet de survol au toucher ; un léger enfoncement à l'appui. */
+html.mobile:not(.kbd) .focused, html.mobile:not(.kbd) .focused .art { transform: none !important; }
+html.mobile:not(.kbd) .card.focused .art { box-shadow: none; }
+html.mobile:not(.kbd) .card.focused .art::after { box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+html.mobile:not(.kbd) .card.focused .sheen { opacity: 0; }
+html.mobile:not(.kbd) .card.focused .card-label { transform: none; color: var(--muted); }
+html.mobile:not(.kbd) .btn.focused:not(.primary), html.mobile:not(.kbd) .group.focused, html.mobile:not(.kbd) .toggle-line.focused,
+html.mobile:not(.kbd) .back-btn.focused, html.mobile:not(.kbd) .field input.focused, html.mobile:not(.kbd) .field select.focused {
+  background: rgba(255,255,255,.1); color: inherit; box-shadow: none; }
+html.mobile:not(.kbd) .btn.primary.focused { background: #fff; color: #000; }
+html.mobile .btn:hover { transform: none; }
+html.mobile .card:active .art, html.mobile .btn:active, html.mobile .group:active, html.mobile .mcard:active, html.mobile .toggle-line:active { transform: scale(.96) !important; transition: transform .12s; }
+
+/* ---------- Top Shelf ---------- */
+html.mobile .hero { height: 68vh; min-height: 40rem; margin-top: calc(-6rem - var(--top)); margin-bottom: .6rem; }
+html.mobile .hero-info { left: var(--pad); right: var(--pad); bottom: 3.2rem; max-width: none; }
+html.mobile .hero-title { font-size: 3.6rem; }
+html.mobile .hero-meta { font-size: 1.35rem; }
+html.mobile .hero-text { font-size: 1.45rem; margin-bottom: 1.4rem; }
+html.mobile .hero-kicker { font-size: 1.15rem; }
+html.mobile .hero-dots { left: 0; right: 0; bottom: 1.2rem; justify-content: center; }
+html.mobile .hero-slide.poster .hero-poster { opacity: .55; }
+html.mobile .btn { font-size: 1.5rem; padding: 1.1rem 2rem; }
+html.mobile .btn.primary { padding: 1.15rem 2.4rem 1.15rem 2rem; }
+html.mobile .btn.round { width: 4.4rem; height: 4.4rem; }
+
+/* ---------- Direct / Films / Séries : catégories en bande horizontale ---------- */
+html.mobile .langbar { padding: .2rem var(--pad) 1rem; margin-top: 0; }
+html.mobile .live-layout { display: block; padding: 0; }
+html.mobile .groups { position: sticky; top: calc(var(--top) + 5.6rem); z-index: 5; display: flex; gap: .6rem; max-height: none; overflow-x: auto; overflow-y: hidden;
+  padding: .6rem var(--pad) 1rem; margin-bottom: .4rem; border-radius: 0; background: linear-gradient(180deg, rgba(6,6,8,.92) 70%, rgba(6,6,8,0)); box-shadow: none; }
+html.mobile .group { flex: 0 0 auto; width: auto; max-width: 22rem; padding: .75rem 1.3rem; border-radius: 99px; background: rgba(255,255,255,.08); font-size: 1.4rem; gap: .6rem; }
+html.mobile .group.active { background: #fff; color: #000; }
+html.mobile .group.active span:last-child { color: rgba(0,0,0,.5); }
+html.mobile .grid { grid-template-columns: repeat(auto-fill, minmax(9.6rem, 1fr)); gap: 1.6rem 1rem; padding: .4rem var(--pad) 2rem; }
+html.mobile .grid.posters { grid-template-columns: repeat(auto-fill, minmax(10.4rem, 1fr)); }
+html.mobile .grid .card-label { font-size: 1.2rem; }
+
+/* ---------- Recherche, réglages ---------- */
+html.mobile .search-box { margin: 0 var(--pad) 1.6rem; padding: 1rem 1.4rem; }
+html.mobile .search-box input { font-size: 17px; }
+html.mobile .settings { padding: 0 var(--pad); }
+html.mobile .settings-panel { padding: 1.6rem; border-radius: 1.4rem; }
+html.mobile .settings h3 { font-size: 1.8rem; }
+html.mobile .seg { display: flex; flex-wrap: wrap; border-radius: 1.4rem; }
+html.mobile .seg .btn { flex: 1 1 auto; font-size: 1.35rem; padding: .8rem 1rem; }
+html.mobile .field label { font-size: 1.3rem; }
+html.mobile .field input, html.mobile .field select { font-size: 16px; padding: 1.2rem 1.3rem; }
+html.mobile .toggle-line { font-size: 1.5rem; padding: 1.3rem 1.4rem; gap: 1rem; text-align: left; }
+html.mobile .settings p.note, html.mobile .status { font-size: 1.3rem; }
+
+/* ---------- Fiche détail ---------- */
+html.mobile #detail .back-btn { top: calc(var(--top) + .8rem); left: 1.2rem; font-size: 1.5rem; padding: .8rem 1.4rem .8rem 1rem;
+  background: rgba(20,20,24,.55); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+html.mobile .d-backdrop { bottom: auto; height: 62vh; }
+html.mobile .d-body { padding: 34vh var(--pad) calc(var(--bot) + 3rem); }
+html.mobile .d-title { font-size: 3.4rem; }
+html.mobile .d-meta { font-size: 1.35rem; }
+html.mobile .d-plot { font-size: 1.5rem; }
+html.mobile .d-cast { font-size: 1.3rem; }
+html.mobile .seasons { margin-top: 2rem; flex-wrap: nowrap; overflow-x: auto; margin-left: calc(-1 * var(--pad)); margin-right: calc(-1 * var(--pad)); padding: 0 var(--pad); }
+html.mobile .seasons .btn { font-size: 1.4rem; flex: 0 0 auto; }
+html.mobile #detail .btn-row { flex-wrap: wrap; }
+html.mobile #detail .similar { margin: 1.6rem calc(-1 * var(--pad)) 0; }
+html.mobile #detail .similar .row-title { font-size: 1.7rem; }
+
+/* ---------- Guide ---------- */
+html.mobile .g-info { padding: 0 var(--pad); }
+html.mobile .guide { margin: 0 0 2rem; border-radius: 0; }
+html.mobile .g-ch { flex: 0 0 11.5rem; width: 11.5rem; font-size: 1.2rem; padding: 0 .8rem; }
+html.mobile .g-row { height: 5.4rem; }
+html.mobile .g-ch img { width: 2.6rem; }
+html.mobile .g-prog b { font-size: 1.2rem; }
+
+/* ---------- Matchs ---------- */
+html.mobile .page-hint { display: none; }
+html.mobile .mcard { width: 22rem; }
+html.mobile .match { grid-template-columns: 7rem 1fr auto; gap: 1rem; padding: 1.2rem 1.4rem; }
+html.mobile .match .m-ch { font-size: 1.1rem; }
+html.mobile .remind-banner { left: 1rem; right: 1rem; bottom: calc(var(--bot) + 8rem); width: auto; transform: none; }
+
+/* ---------- Lecteur (navigateur du téléphone) ---------- */
+html.mobile .osd-bottom { left: 1.2rem; right: 1.2rem; bottom: calc(var(--bot) + 1.6rem); }
+html.mobile .osd-actions { padding-top: var(--top); }
+html.mobile .osd-title { font-size: 2.2rem; }
+html.mobile .osd-sub, html.mobile .osd-epg { font-size: 1.25rem; }
+html.mobile .osd-logo { width: 4.6rem; height: 4.6rem; }
+html.mobile .osd-bar { flex-wrap: wrap; gap: .6rem; border-radius: 1.6rem; padding: .8rem; }
+html.mobile .osd-track { order: -1; flex: 1 0 100%; padding: .4rem .8rem; }
+html.mobile .ctl { width: 4.4rem; height: 4.4rem; }
+html.mobile .ctl.big { width: 5rem; height: 5rem; }
+html.mobile .osd-hint { display: none; }
+html.mobile .osd-times { font-size: 1.25rem; }
+html.mobile .zap { right: 1rem; left: 1rem; width: auto; }
+html.mobile .zap div { font-size: 1.5rem; }
+html.mobile .next-card { right: 1.2rem; left: 1.2rem; width: auto; bottom: calc(var(--bot) + 15rem); }
+html.mobile .p-message { font-size: 1.5rem; }
+html.mobile .p-message b { font-size: 2rem; }
+html.mobile .debug { left: 1rem; right: 1rem; top: calc(var(--top) + 1rem); font-size: 1rem; }
+html.mobile .toast { bottom: calc(var(--bot) + 8.5rem); max-width: calc(100% - 3rem); font-size: 1.4rem; }
+
+/* ---------- Feuille d'actions (appui long) ---------- */
+#m-sheet { position: fixed; inset: 0; z-index: 90; }
+#m-sheet .m-sheet-bg { position: absolute; inset: 0; background: rgba(0,0,0,.45); opacity: 0; transition: opacity .25s; }
+#m-sheet .m-sheet-box { position: absolute; left: .8rem; right: .8rem; bottom: calc(var(--bot) + .8rem); transform: translateY(110%); transition: transform .32s cubic-bezier(.2,.9,.25,1); }
+#m-sheet.in .m-sheet-bg { opacity: 1; }
+#m-sheet.in .m-sheet-box { transform: none; }
+.m-sheet-title { padding: 1.3rem 1.6rem; font-size: 1.3rem; font-weight: 600; color: var(--muted); text-align: center; border-radius: 1.4rem 1.4rem 0 0;
+  background: rgba(40,40,46,.92); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-sheet-list { display: flex; flex-direction: column; border-radius: 0 0 1.4rem 1.4rem; overflow: hidden; margin-bottom: .8rem;
+  background: rgba(40,40,46,.92); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); }
+.m-sheet-list button { padding: 1.6rem; font-size: 1.8rem; color: var(--accent); border-top: 1px solid rgba(255,255,255,.08); }
+.m-sheet-list button.danger { color: var(--live); }
+.m-sheet-list button:active, .m-sheet-cancel:active { background: rgba(255,255,255,.08); }
+.m-sheet-cancel { width: 100%; padding: 1.6rem; font-size: 1.8rem; font-weight: 700; color: var(--accent); border-radius: 1.4rem; background: rgba(50,50,56,.96); }
+
+/* ---------- Paysage ---------- */
+@media (orientation: landscape) {
+  html.mobile .hero { height: 92vh; }
+  html.mobile .hero-info { right: 45%; }
+  html.mobile .d-body { padding-top: 22vh; }
+  html.mobile #main { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+}
+html.mobile .osd-ctrl { flex: 1 1 100%; justify-content: center; gap: 1.4rem; flex-wrap: wrap; }
+
+/* Sélection héritée de la télécommande : invisible au toucher. */
+html.mobile:not(.kbd) .match.focused, html.mobile:not(.kbd) .mcard.focused, html.mobile:not(.kbd) .g-ch.focused, html.mobile:not(.kbd) .g-prog.focused,
+html.mobile:not(.kbd) .langbar .focused, html.mobile:not(.kbd) .seasons .btn.focused { background: rgba(255,255,255,.1); color: inherit; box-shadow: none; }
+html.mobile:not(.kbd) .match.focused .m-teams em, html.mobile:not(.kbd) .match.focused .m-teams small { color: var(--faint); }
+html.mobile:not(.kbd) .match.focused .m-ch { background: rgba(255,255,255,.08); color: inherit; }
+html.mobile:not(.kbd) .match.focused .m-ch.ok { background: rgba(255,255,255,.18); color: var(--text); }
+html.mobile:not(.kbd) .mcard.focused .mc-top, html.mobile:not(.kbd) .mcard.focused .mc-ch { color: rgba(245,245,247,.7); }

@@ -142,3 +142,19 @@ Les identifiants, les favoris et l'historique restent dans le navigateur (localS
 - Onglet **Guide** : grille des programmes (2 h avant, 6 h après) par catégorie ou favoris, ligne rouge = maintenant. OK sur une émission en cours = la chaîne ; sur une émission passée marquée ⟲ = le **replay** (chaînes avec archive Xtream).
 - Accueil : rangée **Matchs en direct** (ou à venir dans les 3 h), seulement ceux dont la chaîne est dans l'abonnement.
 - Matchs : bouton rouge (ou F) = **rappel**. Au coup d'envoi, un bandeau « OK pour y aller » apparaît, même pendant un film.
+
+## 1.17 — iPhone, catégories masquées, historique effaçable
+
+- **Sur téléphone** :
+  - onglets en bas (Accueil, Direct, Matchs, Films, Séries) ; Guide, Ma liste, Recherche et Réglages en haut ;
+  - catégories en bande horizontale qui défile au doigt ;
+  - appui long sur une vignette pour ses actions ;
+  - glisser depuis le bord gauche pour fermer une fiche, glisser vers le haut ou le bas pour zapper.
+  - Sur la TV et l'ordi, rien ne change. Pour essayer sur l'ordi : http://localhost:8080/?mobile
+- **App iPhone** (dossier `iphone/`) : elle lit les abonnements en http et passe les vidéos au lecteur d'iOS (AirPlay, plein écran). Installation : `iphone/INSTALLER-SUR-IPHONE.md`.
+- **Masquer une catégorie** :
+  - bouton rouge (ou F) sur la catégorie, ou appui long sur téléphone ;
+  - pour la réafficher : Réglages > Catégories ;
+  - les catégories adultes sont masquées d'office.
+- **Retirer de l'historique** : bouton jaune (ou X) sur une vignette de « Reprendre ».
+- Tests : `node tests/faux-xtream.js` lance un faux abonnement (identifiants U / P), et `node tests/capture-mobile.js <dossier>` prend des captures d'écran en taille iPhone.

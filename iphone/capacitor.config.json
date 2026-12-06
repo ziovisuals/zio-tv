@@ -1,0 +1,8 @@
+{
+  "appId": "fr.ziovisuals.ziotv",
+  "appName": "Zio TV",
+  "webDir": "www",
+  "backgroundColor": "#060608",
+  "ios": { "contentInset": "never", "backgroundColor": "#060608", "allowsLinkPreview": false, "scrollEnabled": false },
+  "plugins": { "CapacitorHttp": { "enabled": true } }
+}

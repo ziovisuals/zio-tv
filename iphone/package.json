@@ -1,0 +1,17 @@
+{
+  "name": "zio-tv-iphone",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Zio TV pour iPhone (coquille Capacitor + lecteur natif iOS)",
+  "scripts": {
+    "prepare-web": "node prepare.js",
+    "sync": "node prepare.js && npx cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "9.1.0",
+    "@capacitor/ios": "9.1.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.1.0"
+  }
+}

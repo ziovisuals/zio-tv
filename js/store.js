@@ -36,6 +36,7 @@ var Store = (function () {
       var nLive = 0; h = h.filter(function (x) { return x.item.type !== 'live' || ++nLive <= 20; });
       set('history', h.slice(0, 80));
     },
+    forget: function (key) { set('history', this.history().filter(function (x) { return x.item.key !== key; })); },
     // Cache de la bibliothèque (IndexedDB : tient des dizaines de milliers de chaînes).
     cacheGet: function (key) { return idb('readonly', function (st) { return st.get(key); }).catch(function () { return null; }); },
     cacheSet: function (key, lib) { return idb('readwrite', function (st) { return st.put({ lib: lib, t: Date.now() }, key); }).catch(function (e) { console.warn('cache', e); }); },
