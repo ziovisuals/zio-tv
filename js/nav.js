@@ -43,9 +43,13 @@ var Nav = (function () {
     }
     if (!a) return;
     e.preventDefault(); e.stopPropagation();
+    N.press(a, e);
+  }
+  // Une action de télécommande, d'où qu'elle vienne (clavier, ou app Fire TV).
+  N.press = function (a, e) {
     for (var i = N.layers.length - 1; i >= 0; i--) if (N.layers[i](a, e) === true) return;
     defaultAction(a);
-  }
+  };
 
   function defaultAction(a) {
     if (a === 'up' || a === 'down' || a === 'left' || a === 'right') return N.move(a);

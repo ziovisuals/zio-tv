@@ -25,7 +25,7 @@ var Player = (function () {
   function queue(fn) { chain = chain.then(fn).catch(function (e) { log('erreur file : ' + e.message); }); return chain; }
 
   P.init = function () {
-    video = $('video');
+    video = (window.FireTV && FireTV.video) || $('video');
     $('p-back').addEventListener('click', function (e) { e.stopPropagation(); P.close(); });
     $('player').addEventListener('mousemove', function () { if (P.isOpen()) showOSD(); });
     // Souris / pointeur de la télécommande Samsung
@@ -136,7 +136,7 @@ var Player = (function () {
     var isHls = /\.m3u8(\?|$)|mpegurl|\/\.m3u8/i.test(url), isTs = /\.ts(\?|$)/i.test(url);
     var pref = Store.prefs().engine, resume = resumePos();
     var buf = recovered ? 30 : 8;
-    if (native) pref = 'native';
+    if (native || video.isNative) pref = 'native';
     if (isHls && pref !== 'native' && window.Hls && Hls.isSupported()) {
       engineName = 'hls.js';
       engine = new Hls({ maxBufferLength: buf, maxMaxBufferLength: recovered ? 90 : 30, backBufferLength: 30, liveSyncDurationCount: 3,
@@ -160,6 +160,7 @@ var Player = (function () {
       engine.load();
     } else {
       engineName = 'natif';
+      if (video.isNative) { video.headers = item.headers; video.live = item.type === 'live'; }
       video.src = item.headers ? Sources.wrap(url, item.headers) : url;
       if (resume) video.addEventListener('loadedmetadata', function once() { video.removeEventListener('loadedmetadata', once); video.currentTime = resume; });
     }
@@ -177,9 +178,10 @@ var Player = (function () {
     // Format que le lecteur logiciel ne sait pas lire (souvent HEVC / 4K) : inutile d'insister,
     // on passe tout de suite au lecteur intégré de la TV, puis au flux suivant.
     var codec = /fragParsing|bufferAddCodec|bufferAppend|codec|demux|unsupported|Unsupported|MEDIA_ERR_SRC|erreur média 4/i.test(String(reason));
-    if (codec && !native) { native = true; tries = 0; log('format non lu par ' + engineName + ' : lecteur intégré'); return later(0); }
-    if (codec && native && cand < item.urls.length - 1) { cand++; native = false; tries = 0; log('passage au flux de secours'); return later(0); }
-    if (tries >= MAX_TRIES && cand < item.urls.length - 1) { cand++; tries = 0; native = false; log('passage au flux de secours'); }
+    if (codec && !native && !video.isNative) { native = true; tries = 0; log('format non lu par ' + engineName + ' : lecteur intégré'); return later(0); }
+    if (codec && (native || video.isNative) && cand < item.urls.length - 1) { cand++; native = false; tries = 0; log('passage au flux de secours'); return later(0); }
+    // Le lecteur Android a déjà réessayé de son côté : un seul échec suffit pour passer au lien de secours.
+    if (tries >= (video.isNative ? 1 : MAX_TRIES) && cand < item.urls.length - 1) { cand++; tries = 0; native = false; log('passage au flux de secours'); }
     else if (tries >= MAX_TRIES) {
       spinner(false);
       log('abandon : ' + reason);
@@ -204,7 +206,7 @@ var Player = (function () {
     if (ev === 'waiting') spinner(true);
     if (ev === 'pause' || ev === 'play' || ev === 'playing') paintPP();
     if (ev === 'pause' || ev === 'play') showOSD(true);
-    if (ev === 'error' && engineName === 'natif') fail('erreur média ' + (video.error && video.error.code));
+    if (ev === 'error' && engineName === 'natif') fail('erreur média ' + (video.error && video.error.code) + (video.isNative ? ' ' + video.error.message : ''));
     if (ev === 'ended') {
       if (item.type === 'live') return fail('fin de flux inattendue');
       if (item.type !== 'replay') Store.saveProgress(item, 0, video.duration || 0);
@@ -329,6 +331,7 @@ var Player = (function () {
     rows.push({ label: 'Format d’image', list: FITS.map(function (f) { return f[1]; }), cur: Math.max(0, FITS.findIndex(function (f) { return f[0] === (Store.prefs().fit || 'contain'); })),
       set: function (i) { video.style.objectFit = FITS[i][0]; Store.setPref('fit', FITS[i][0]); } });
     rows.push({ label: 'Arrêt automatique', list: SLEEP.map(function (x) { return x[1]; }), cur: sleepIdx, set: setSleep });
+    if (item && item.type !== 'replay') rows.push({ label: 'Ma liste', list: ['Non', 'Oui'], cur: Store.isFav(item.key) ? 1 : 0, set: function () { Store.toggleFav(item); } });
     return rows;
   }
   function paintOpts() {
@@ -336,7 +339,7 @@ var Player = (function () {
     var esc = UI.esc;
     $('p-opts').innerHTML = '<h4>Options</h4>' + rows.map(function (r, i) {
       return '<div data-o="' + i + '" class="' + (i === optSel ? 'cur' : '') + '"><span>' + esc(r.label) + '</span><b><i class="prev">‹</i>' + esc(r.list[r.cur] || '') + '<i>›</i></b></div>';
-    }).join('') + '<p>' + (rows.length < 4 ? 'Pas d’autre piste audio ni de sous-titres sur ce flux.' : '◀ ▶ changer · ▲ ▼ choisir · Retour fermer') + '</p>';
+    }).join('') + '<p>' + (audioInfo().list.length < 2 && subInfo().list.length < 2 ? 'Pas d’autre piste audio ni de sous-titres sur ce flux.' : '◀ ▶ changer · ▲ ▼ choisir · Retour fermer') + '</p>';
   }
   function change(d) {
     var r = optRows()[optSel]; if (!r) return;
@@ -446,7 +449,8 @@ var Player = (function () {
     $('p-live').classList.toggle('hidden', !live);
     $('p-list').classList.toggle('hidden', !live || list.length < 2);
     $('p-rw').classList.toggle('hidden', live); $('p-ff').classList.toggle('hidden', live);
-    $('p-hint').textContent = live ? '▲ ▼ zapper · ◀ chaînes · ▶ options · 0 chaîne précédente · chiffres = n° de chaîne' : '◀ ▶ reculer / avancer · OK pause · ▼ options (audio, sous-titres…) · 0–9 aller à 0–90 %';
+    var fire = window.FireTV && FireTV.on;
+    $('p-hint').textContent = fire ? (live ? '▲ ▼ zapper · ◀ chaînes · ▶ ou ☰ options' : '◀ ▶ reculer / avancer · OK pause · ▼ ou ☰ options (audio, sous-titres…)') : live ? '▲ ▼ zapper · ◀ chaînes · ▶ options · 0 chaîne précédente · chiffres = n° de chaîne' : '◀ ▶ reculer / avancer · OK pause · ▼ options (audio, sous-titres…) · 0–9 aller à 0–90 %';
     $('p-epg').textContent = '';
     if (live) {
       var it = item;

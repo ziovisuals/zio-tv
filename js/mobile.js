@@ -8,7 +8,7 @@ var Mobile = (function () {
   var touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
   var small = Math.min(screen.width, screen.height) < 1000;
   var forced = /[?&]mobile\b/.test(location.search);
-  M.on = forced || M.native || M.app === 'ios' || (touch && small && !/Tizen|Web0S|SMART-TV/i.test(ua));
+  M.on = window.ZIOTV_APP !== 'firetv' && (forced || M.native || M.app === 'ios' || (touch && small && !/Tizen|Web0S|SMART-TV/i.test(ua)));
   if (M.on) document.documentElement.classList.add('mobile');
   if (M.on && /iPhone|iPad|iPod/.test(ua)) document.documentElement.classList.add('ios');
 
@@ -110,7 +110,8 @@ var Mobile = (function () {
   }
   function closeSheet() { var s = document.getElementById('m-sheet'); if (s) s.remove(); }
 
-  function act(el, a) { Nav.focus(el, { noScroll: true }); el.classList.remove('focused'); if (Nav.onAction) Nav.onAction(a); }
+  function act(el, a) { Nav.focus(el, { noScroll: true }); if (M.on) el.classList.remove('focused'); if (Nav.onAction) Nav.onAction(a); }
+  M.actionsFor = actionsFor;
   function actionsFor(el) {
     var out = [];
     if (el._m) {

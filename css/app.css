@@ -206,6 +206,7 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 .d-backdrop { position: fixed; inset: 0; background-size: cover; background-position: center 20%; }
 .d-backdrop::after { content: ""; position: absolute; inset: 0;
   background: radial-gradient(85% 90% at 0% 100%, rgba(6,6,8,.95), transparent 70%), linear-gradient(0deg, var(--bg) 4%, rgba(6,6,8,.4) 45%, rgba(6,6,8,.25)); }
+#detail .similar { margin: 2rem calc(-1 * var(--pad)) 0; }
 .d-body { position: relative; z-index: 1; padding: 30vh var(--pad) 4rem; min-height: 100%; }
 .d-title { font-size: 5rem; font-weight: 800; letter-spacing: -.045em; line-height: .98; max-width: 62rem; margin-bottom: 1.1rem; text-shadow: 0 .3rem 2.5rem rgba(0,0,0,.45); }
 .d-meta { display: flex; align-items: center; gap: .6rem; font-size: 1.25rem; color: rgba(245,245,247,.88); font-weight: 700; margin-bottom: 1.2rem; flex-wrap: wrap; }
@@ -388,6 +389,8 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 /* Mode léger : rangées et vignettes hors écran non dessinées, fonds de vignette unis */
 .lite .row { content-visibility: auto; contain-intrinsic-size: auto 26rem; }
 .lite .grid .card { content-visibility: auto; contain-intrinsic-size: auto 18rem; }
+/* La vignette sélectionnée grandit : sans ça, son contour est coupé sur les bords. */
+.lite .grid .card.focused { content-visibility: visible; }
 .lite .art { background: #1b1b21 !important; }
 
 /* Logo en haut à gauche de la barre */

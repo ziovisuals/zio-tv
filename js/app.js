@@ -1,7 +1,9 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.17.0';
+  var VERSION = '1.18.0';
+  // Nom de la touche « favori » : la télécommande du Fire TV n'a pas de bouton rouge.
+  var fire = !!(window.FireTV && FireTV.on), FAV = fire ? 'OK maintenu' : 'bouton rouge (ou F)';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
   var main, tabTimer, searchQ = '';
   var $ = function (id) { return document.getElementById(id); };
@@ -18,6 +20,7 @@ var App = (function () {
   A.boot = function () {
     main = $('main');
     if (window.Mobile) Mobile.setup();
+    if (window.FireTV && FireTV.on) FireTV.setup();
     A.applyFx();
     Nav.init(); Player.init();
     Nav.onFocus = onFocus; Nav.onBack = onBack; Nav.onAction = onAction;
@@ -129,6 +132,7 @@ var App = (function () {
     if (Nav.current && Nav.current.closest('#tabbar')) {
       if (A.tab !== 'home') { A.go('home'); Nav.focus(document.querySelector('.tab[data-tab="home"]')); return; }
       // Sur la TV, Retour depuis l'accueil quitte l'app.
+      if (window.FireTV && FireTV.on) return FireTV.exit();
       if (window.tizen && tizen.application) { try { tizen.application.getCurrentApplication().exit(); } catch (e) {} }
       return;
     }
@@ -393,7 +397,7 @@ var App = (function () {
         if (shown >= items.length) A.moreCheck = null;
       }
       grid.appendChild(sentinel);
-      if (!items.length) { sentinel.textContent = sel === '__fav' ? 'Aucun favori. Appuie sur F (ou le bouton rouge) sur une vignette pour l’ajouter.' : 'Vide.'; return; }
+      if (!items.length) { sentinel.textContent = sel === '__fav' ? 'Aucun favori. ' + (fire ? 'Maintiens OK' : 'Appuie sur F (ou le bouton rouge)') + ' sur une vignette pour l’ajouter.' : 'Vide.'; return; }
       more();
       if (shown < items.length) A.moreCheck = function () {
         if (!document.body.contains(sentinel)) { A.moreCheck = null; return; }
@@ -519,7 +523,7 @@ var App = (function () {
   };
   function sport() {
     main.appendChild(UI.el('h1', 'page-title', 'Matchs à la TV'));
-    main.appendChild(UI.el('p', 'page-hint', 'OK : lancer le match · bouton rouge (ou F) : rappel au coup d’envoi'));
+    main.appendChild(UI.el('p', 'page-hint', 'OK : lancer le match · ' + FAV + ' : rappel au coup d’envoi'));
     var box = UI.el('div', 'matches'); box.innerHTML = '<div class="empty">Chargement du programme…</div>'; main.appendChild(box);
     var token = A.sportToken = {};
     Sport.load().then(function (list) {
@@ -628,7 +632,7 @@ var App = (function () {
   function mylist() {
     main.appendChild(UI.el('h1', 'page-title', 'Ma liste'));
     var favs = Store.favs(), hist = Store.history().map(function (h) { return h.item; });
-    if (!favs.length && !hist.length) { main.appendChild(UI.el('div', 'empty', 'Appuie sur <b>F</b> (ou le bouton rouge de la télécommande) sur une chaîne, un film ou une série pour l’ajouter ici.')); return; }
+    if (!favs.length && !hist.length) { main.appendChild(UI.el('div', 'empty', (fire ? 'Maintiens <b>OK</b>' : 'Appuie sur <b>F</b> (ou le bouton rouge de la télécommande)') + ' sur une chaîne, un film ou une série pour l’ajouter ici.')); return; }
     var fl = favs.filter(function (f) { return f.type === 'live'; }), fo = favs.filter(function (f) { return f.type !== 'live'; });
     if (fl.length) main.appendChild(UI.row('Chaînes favorites', resolveLive(fl), 'square', open(resolveLive(fl))));
     if (fo.length) main.appendChild(UI.row('Films et séries', fo, 'poster', open()));
@@ -855,7 +859,7 @@ var App = (function () {
         pc.appendChild(b);
       });
     });
-    pc.appendChild(UI.el('p', 'note', any ? 'OK sur une catégorie pour la réafficher.' : 'Pour masquer une catégorie : dans Direct, Films ou Séries, bouton rouge (ou F) sur son nom dans la colonne de gauche.'));
+    pc.appendChild(UI.el('p', 'note', any ? 'OK sur une catégorie pour la réafficher.' : 'Pour masquer une catégorie : dans Direct, Films ou Séries, ' + FAV + ' sur son nom dans la colonne de gauche.'));
     s.appendChild(pc);
 
     if (Sources.xt && Sources.xt.info) {

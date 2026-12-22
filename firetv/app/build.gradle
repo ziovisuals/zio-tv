@@ -1,0 +1,21 @@
+plugins { id 'com.android.application' }
+
+// La clé de signature reste hors du dépôt (dossier cle/). Sans elle, une mise à jour de l'app obligerait à désinstaller l'ancienne.
+def cle = new Properties()
+def fichierCle = rootProject.file('cle/cle.properties')
+if (fichierCle.exists()) fichierCle.withInputStream { cle.load(it) }
+
+android {
+  namespace 'fr.ziovisuals.ziotv'
+  compileSdk 35
+  defaultConfig { applicationId 'fr.ziovisuals.ziotv'; minSdk 23; targetSdk 34; versionCode 1; versionName '1.0' }
+  signingConfigs { zio { if (fichierCle.exists()) { storeFile rootProject.file('cle/ziotv.jks'); storePassword cle.pass; keyAlias 'ziotv'; keyPassword cle.pass } } }
+  buildTypes { release { minifyEnabled true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'; signingConfig signingConfigs.zio } }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies {
+  implementation 'androidx.media3:media3-exoplayer:1.8.0'
+  implementation 'androidx.media3:media3-exoplayer-hls:1.8.0'
+  implementation 'androidx.media3:media3-ui:1.8.0'
+}

@@ -18,6 +18,10 @@ Le petit serveur relaie les requêtes vers ton fournisseur. Sans lui, le navigat
 HOST=0.0.0.0 node server.js
 ```
 
+## Fire TV Stick (1.18)
+
+Une app Android (`firetv/`, publiée en `tv.apk`) affiche la même interface que sur la Samsung et confie la vidéo au lecteur d'Android (ExoPlayer), qui lit aussi le `.mkv` et le `.ts`. Installation : `firetv/INSTALLER-SUR-FIRE-TV.md`. Tests : `tests/firetv.sh` sur la télé virtuelle du MacBook Air.
+
 ## Tester sans abonnement
 
 `tests/playlist-test.m3u` contient seulement des flux gratuits publiés par les chaînes elles-mêmes (TV5Monde Info, DW, Red Bull TV), une mire, une chaîne volontairement en panne, et deux films libres de la Blender Foundation (aussi en série). Dans **Réglages > Lien M3U**, appuie sur « Remplir avec la playlist de test », puis sur « Charger la source ». Ces flux ont été vérifiés le 05/12/2026 et peuvent changer.
