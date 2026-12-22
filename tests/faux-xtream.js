@@ -1,7 +1,10 @@
 // Faux serveur Xtream Codes pour tester Zio TV sans abonnement.
 // node tests/faux-xtream.js   -> http://127.0.0.1:8090, identifiants U / P
+// Options : GROS=20000 (ajoute autant de chaînes et de films) ; MEDIAS=dossier (direct.m3u8, direct.ts, film.mkv locaux).
+// Pannes à la demande : /panne?api=500&m3u8=404&ts=muet&film=coupe   (404, 500, muet = ne répond jamais, vide, html, coupe = s'arrête en route ; ok = fin)
 // Tout est inventé ; les vidéos renvoient vers des flux de test publics (Mux, Apple).
-var http = require('http'), url = require('url');
+var http = require('http'), url = require('url'), fs = require('fs'), path = require('path');
+var MEDIAS = process.env.MEDIAS, GROS = +process.env.GROS || 0, panne = {}, journal = [];
 var PORT = +process.env.PORT || 8090, HOST = process.env.HOST || '127.0.0.1';
 var HLS = 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
 var MP4 = 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4';
@@ -51,9 +54,52 @@ function epg(sid, archive) {
   return out;
 }
 
+// Gros abonnement : une énorme catégorie de chaînes et une de films.
+if (GROS) {
+  LIVE_CATS.push(['90', 'FR| GÉANTE']); VOD_CATS.push(['91', 'FR| TOUS LES FILMS']);
+  for (var g = 0; g < GROS; g++) {
+    live.push({ num: live.length + 1, name: 'FR| CHAÎNE N° ' + g, stream_type: 'live', stream_id: 1e6 + g, stream_icon: 'http://' + HOST + ':' + PORT + '/logo/' + g + '.png', epg_channel_id: '', category_id: '90', tv_archive: 0 });
+    vod.push(Object.assign({}, vod[g % 12], { num: vod.length + 1, name: 'FR - Film inventé ' + g + ' (20' + pad(g % 27) + ')', stream_id: 2e6 + g, category_id: '91' }));
+  }
+}
+function fichier(req, res, f, coupe) {
+  fs.stat(f, function (e, st) {
+    if (e) { res.writeHead(404); return res.end(); }
+    var m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || ''), a = m ? +m[1] : 0, b = m && m[2] ? +m[2] : st.size - 1;
+    res.writeHead(m ? 206 : 200, Object.assign({ 'Content-Length': b - a + 1, 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*',
+      'Content-Type': /m3u8$/.test(f) ? 'application/vnd.apple.mpegurl' : /ts$/.test(f) ? 'video/mp2t' : 'video/x-matroska' }, m ? { 'Content-Range': 'bytes ' + a + '-' + b + '/' + st.size } : {}));
+    var r = fs.createReadStream(f, { start: a, end: b }), n = 0;
+    if (coupe) r.on('data', function (d) { n += d.length; if (n > 400000) { r.destroy(); res.destroy(); } });
+    r.on('error', function () { res.destroy(); }); r.pipe(res);
+  });
+}
+// Renvoie true si une panne est en cours pour ce type de demande.
+function enPanne(k, res) {
+  var m = panne[k]; if (!m || m === 'ok' || m === 'coupe') return false;
+  if (m === 'muet') return true;
+  if (m === 'vide') { res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); res.end(); return true; }
+  if (m === 'html') { res.writeHead(200, { 'Content-Type': 'text/html', 'Access-Control-Allow-Origin': '*' }); res.end('<html><body>Maintenance</body></html>'); return true; }
+  res.writeHead(+m, { 'Access-Control-Allow-Origin': '*' }); res.end('panne'); return true;
+}
+
 http.createServer(function (req, res) {
   hits++;
   var u = url.parse(req.url, true), q = u.query, p = u.pathname;
+  journal.push(new Date().toISOString().slice(11, 23) + ' ' + p + (q.action ? ' ' + q.action : '')); if (journal.length > 60) journal.shift();
+  if (p === '/panne') { panne = Object.assign({}, q); return res.end(JSON.stringify(panne)); }
+  if (p === '/journal') return res.end(journal.join('\n'));
+  if (/^\/logo\//.test(p)) { res.writeHead(404); return res.end(); }
+  var sorte = /^\/seg\//.test(p) || /\.m3u8$/.test(p) ? 'm3u8' : /^\/live\//.test(p) ? 'ts' : /^\/(movie|series|timeshift|streaming)\//.test(p) ? 'film' : p === '/player_api.php' ? 'api' : '';
+  if (sorte && enPanne(sorte, res)) return;
+  if (MEDIAS && sorte === 'm3u8') {
+    if (/^\/seg\//.test(p)) return fichier(req, res, path.join(MEDIAS, path.basename(p)));
+    return fs.readFile(path.join(MEDIAS, 'direct.m3u8'), 'utf8', function (e, t) {
+      if (e) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Access-Control-Allow-Origin': '*' }); res.end(t.replace(/^([^#\s].*)$/gm, '/seg/$1'));
+    });
+  }
+  if (MEDIAS && sorte === 'ts') return fichier(req, res, path.join(MEDIAS, 'direct.ts'));
+  if (MEDIAS && sorte === 'film') return fichier(req, res, path.join(MEDIAS, 'film.mkv'), panne.film === 'coupe');
   var send = function (o) { res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); res.end(JSON.stringify(o)); };
   if (p === '/hits') return send({ hits: hits });
   // Lecture : renvoie vers des vidéos de test publiques.

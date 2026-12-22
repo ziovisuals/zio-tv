@@ -14,7 +14,8 @@ var Player = (function () {
   function remember() { if (!item) return; WIN[item.key] = { c: cand, n: native ? 1 : 0 }; var k = Object.keys(WIN); if (k.length > 400) delete WIN[k[0]]; try { localStorage.setItem('ziotv.win', JSON.stringify(WIN)); } catch (e) {} }
   var retrying = false, userPaused = false, lastT = -1, stallSince = 0, startedAt = 0, playingOnce = false;
   var osdTimer = 0, zapTimer = 0, watchdog = 0, saveTimer = 0, logLines = [], seekAcc = 0, seekTimer = 0;
-  var MAX_TRIES = 3, START_TIMEOUT = 20000, STALL_LIMIT = 9000;
+  var MAX_TRIES = 3, START_TIMEOUT = 20000, STALL_LIMIT = 9000, REVIVE = 10000;
+  var hadPlayed = false, keepPos = 0, reviveTimer = 0, revives = 0;
 
   function log(msg) {
     var t = new Date().toLocaleTimeString('fr-FR');
@@ -59,6 +60,8 @@ var Player = (function () {
       if (!$('p-message').classList.contains('hidden')) { tries = 0; cand = 0; native = false; recovered = false; start(); return; }
       if (item.type === 'live') showOSD(); else togglePause();
     });
+    // Le réseau revient : on relance tout de suite, sans attendre un appui sur OK.
+    window.addEventListener('online', function () { if (P.isOpen() && failedNet) { revives = 0; revive(500); } });
     ['playing', 'waiting', 'pause', 'play', 'ended', 'error', 'loadedmetadata', 'timeupdate', 'progress'].forEach(function (ev) {
       video.addEventListener(ev, function () { onVideo(ev); });
     });
@@ -87,7 +90,7 @@ var Player = (function () {
 
   P.close = function () {
     saveProgress();
-    session++; retrying = false;
+    session++; retrying = false; calm();
     queue(destroy);
     $('player').classList.add('hidden');
     $('p-debug').classList.add('hidden');
@@ -100,6 +103,7 @@ var Player = (function () {
 
   function load(it) {
     nextDismissed = false; $('p-next').classList.add('hidden');
+    calm(); hadPlayed = false; keepPos = 0; revives = 0;
     item = it; cand = 0; tries = 0; recovered = false; userPaused = false; native = false;
     var w = WIN[it.key]; if (w && w.c < (it.urls || []).length) { cand = w.c; native = !!w.n; }
     if (it.type === 'live') Store.setPref('lastChannel', it.key);
@@ -110,6 +114,7 @@ var Player = (function () {
 
   function start() {
     var my = ++session;
+    calm();
     retrying = false; hideMessage(); spinner(true);
     playingOnce = false; startedAt = Date.now(); lastT = -1; stallSince = 0;
     var url = item.urls[cand];
@@ -172,7 +177,9 @@ var Player = (function () {
   function fail(reason, my) {
     if (my !== undefined && my !== session) return;
     if (retrying) return;
-    var failed = session; session++;
+    var failed = session, wasPlaying = playingOnce; session++;
+    // Position au moment de la coupure : la relance repart de là, pas de la dernière sauvegarde.
+    if (wasPlaying && item.type !== 'live' && video.currentTime > 5) { keepPos = video.currentTime; saveProgress(); }
     retrying = true;
     tries++; recovered = true;
     // Format que le lecteur logiciel ne sait pas lire (souvent HEVC / 4K) : inutile d'insister,
@@ -180,20 +187,31 @@ var Player = (function () {
     var codec = /fragParsing|bufferAddCodec|bufferAppend|codec|demux|unsupported|Unsupported|MEDIA_ERR_SRC|erreur média 4/i.test(String(reason));
     if (codec && !native && !video.isNative) { native = true; tries = 0; log('format non lu par ' + engineName + ' : lecteur intégré'); return later(0); }
     if (codec && (native || video.isNative) && cand < item.urls.length - 1) { cand++; native = false; tries = 0; log('passage au flux de secours'); return later(0); }
-    // Le lecteur Android a déjà réessayé de son côté : un seul échec suffit pour passer au lien de secours.
-    if (tries >= (video.isNative ? 1 : MAX_TRIES) && cand < item.urls.length - 1) { cand++; tries = 0; native = false; log('passage au flux de secours'); }
+    // Le lecteur Android a déjà réessayé de son côté : un seul échec suffit pour passer au lien de secours,
+    // sauf si l'image marchait encore il y a un instant (petite coupure) : on redonne d'abord sa chance au même lien.
+    if (tries >= (video.isNative && !wasPlaying ? 1 : MAX_TRIES) && cand < item.urls.length - 1) { cand++; tries = 0; native = false; log('passage au flux de secours'); }
     else if (tries >= MAX_TRIES) {
       spinner(false);
       log('abandon : ' + reason);
       queue(destroy);
-      return message('<b>Flux indisponible</b>' + esc(humanReason(reason)) + '<br><small>OK pour réessayer · Retour pour quitter</small>');
+      // Coupure de réseau ou de serveur pendant qu'on regardait : on réessaie tout seul, 5 min au plus.
+      failedNet = !codec && (hadPlayed || navigator.onLine === false);
+      var auto = failedNet && revives < 12; if (auto) revive(REVIVE);
+      return message('<b>' + (failedNet ? 'Connexion perdue' : 'Flux indisponible') + '</b>' + esc(humanReason(reason)) + '<br><small>' + (auto ? 'Nouvel essai automatique · ' : '') + 'OK pour réessayer · Retour pour quitter</small>');
     }
     var delay = Math.min(1000 * Math.pow(2, tries - 1), 16000);
     log('relance dans ' + delay / 1000 + ' s (' + reason + ')');
     later(delay);
     function later(ms) { spinner(true); setTimeout(function () { if (session === failed + 1 && P.isOpen()) start(); }, ms); }
   }
+  var failedNet = false;
+  function calm() { clearTimeout(reviveTimer); failedNet = false; }
+  function revive(ms) {
+    var my = session; clearTimeout(reviveTimer);
+    reviveTimer = setTimeout(function () { if (my !== session || !P.isOpen()) return; revives++; tries = 0; cand = 0; native = false; log('nouvel essai automatique ' + revives); start(); }, ms);
+  }
   function humanReason(r) {
+    if (navigator.onLine === false) return 'Pas de connexion internet.';
     r = String(r || '');
     if (/manifestLoad|NetworkError|HTTP|network|IOError/i.test(r)) return 'Le serveur ne répond pas pour cette chaîne.';
     if (/figée|stall/i.test(r)) return 'L’image s’est figée plusieurs fois.';
@@ -202,7 +220,7 @@ var Player = (function () {
   }
 
   function onVideo(ev) {
-    if (ev === 'playing') { spinner(false); hideMessage(); if (!playingOnce) { playingOnce = true; remember(); if (item.type === 'live') Store.saveProgress(item, 0, 0); log('lecture en ' + ((Date.now() - startedAt) / 1000).toFixed(1) + ' s' + (native ? ' (lecteur intégré)' : '')); } tries = 0; showOSD(); }
+    if (ev === 'playing') { spinner(false); hideMessage(); if (!playingOnce) { playingOnce = true; hadPlayed = true; revives = 0; remember(); if (item.type === 'live') Store.saveProgress(item, 0, 0); log('lecture en ' + ((Date.now() - startedAt) / 1000).toFixed(1) + ' s' + (native ? ' (lecteur intégré)' : '')); } tries = 0; showOSD(); }
     if (ev === 'waiting') spinner(true);
     if (ev === 'pause' || ev === 'play' || ev === 'playing') paintPP();
     if (ev === 'pause' || ev === 'play') showOSD(true);
@@ -497,6 +515,7 @@ var Player = (function () {
   }
 
   function resumePos() {
+    if (keepPos && item.type !== 'live') return keepPos;
     if (item.type === 'live' || item.type === 'replay') return 0;
     var h = Store.progress(item.key);
     return h && h.pos > 15 ? h.pos : 0;

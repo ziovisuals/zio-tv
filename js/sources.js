@@ -21,13 +21,16 @@ var Sources = (function () {
   function getText(url, timeoutMs) {
     var ctl = window.AbortController ? new AbortController() : null;
     var timer = ctl && setTimeout(function () { ctl.abort(); }, timeoutMs || 45000);
+    // `retry` : panne passagère du serveur ou du réseau, ça vaut le coup de réessayer plus tard.
+    var soft = function (m) { var e = new Error(m); e.retry = true; return e; };
+    var stop = function () { clearTimeout(timer); };
     return fetch(S.wrap(url), ctl ? { signal: ctl.signal } : {}).then(function (r) {
-      clearTimeout(timer);
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.text();
+      if (!r.ok) { stop(); throw r.status >= 500 ? soft('Le serveur de ton abonnement est en panne (erreur ' + r.status + ').') : new Error('Le serveur a refusé la demande (erreur ' + r.status + ').'); }
+      // Le délai couvre aussi le contenu : un serveur qui s'arrête en route ne bloque plus l'app.
+      return r.text().then(function (t) { stop(); return t; }, function () { stop(); throw soft('Le serveur s’est arrêté en cours de route.'); });
     }, function (e) {
       clearTimeout(timer);
-      if (S.useProxy || window.tizen || window.ZIOTV_SHELL) throw new Error('Serveur injoignable (' + e.message + '). Vérifie l’adresse et la connexion.');
+      if (S.useProxy || window.tizen || window.ZIOTV_SHELL) throw soft(navigator.onLine === false ? 'Pas de connexion internet.' : 'Le serveur de ton abonnement ne répond pas. Vérifie l’adresse et la connexion.');
       // Navigateur (site en ligne ou fichier local) : le serveur IPTV refuse les pages web.
       if (/^https?:$/.test(location.protocol) && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname))
         throw new Error('Le navigateur bloque ton serveur IPTV (il n’autorise pas les sites web' + (location.protocol === 'https:' && /^http:/i.test(url) ? ', et il est en http' : '') + '). C’est normal : ça marche dans l’app installée sur la TV. Sur l’ordi, lance « node server.js » et ouvre http://localhost:8080.');
@@ -35,7 +38,7 @@ var Sources = (function () {
     });
   }
   S.getText = getText;
-  function getJSON(url) { return getText(url).then(function (t) { try { return JSON.parse(t); } catch (e) { throw new Error('Réponse illisible du serveur'); } }); }
+  function getJSON(url, ms) { return getText(url, ms).then(function (t) { try { return JSON.parse(t); } catch (e) { e = new Error('Le serveur de ton abonnement envoie une réponse illisible (sans doute une maintenance).'); e.retry = true; throw e; } }); }
 
   // ---------- M3U ----------
   function parseAttrs(s) {
@@ -153,11 +156,11 @@ var Sources = (function () {
     if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
     return s;
   }
-  function xtApi(action, extra) {
+  function xtApi(action, extra, ms) {
     var x = S.xt, u = x.base + '/player_api.php?username=' + encodeURIComponent(x.user) + '&password=' + encodeURIComponent(x.pass);
     if (action) u += '&action=' + action;
     if (extra) Object.keys(extra).forEach(function (k) { u += '&' + k + '=' + encodeURIComponent(extra[k]); });
-    return getJSON(u);
+    return getJSON(u, ms);
   }
   // Infos d'abonnement renvoyées par le serveur Xtream (date d'expiration, connexions…).
   S.account = function (u) {
@@ -223,7 +226,7 @@ var Sources = (function () {
   function loadXtream(src, progress) {
     S.xt = { base: xtBase(src.server), user: src.user, pass: src.pass };
     progress('Connexion au serveur…');
-    return xtApi('').then(function (info) {
+    return xtApi('', null, 20000).then(function (info) {
       if (!info || !info.user_info || String(info.user_info.auth) !== '1') throw new Error('Identifiants refusés par le serveur');
       S.xt.info = info.user_info;
       Store.set('account', S.account(info.user_info));

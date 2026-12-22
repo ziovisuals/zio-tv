@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
   private PlayerView view;
   private ExoPlayer player;
   private int gen = 0;
-  private boolean live, okLong;
+  private boolean live, okLong, okDown;
   private volatile boolean typing, started;
   private long lastRepeat;
   private final List<Tracks.Group> audio = new ArrayList<>(), subs = new ArrayList<>();
@@ -159,9 +159,9 @@ public class MainActivity extends Activity {
     if (typing && !a.equals("back")) return super.dispatchKeyEvent(e);
     if (a.equals("ok")) {               // court = valider, maintenu = menu d'actions
       if (down) {
-        if (e.getRepeatCount() == 0) okLong = false;
-        else if (!okLong && (e.isLongPress() || e.getEventTime() - e.getDownTime() > 550)) { okLong = true; key("menu"); }
-      } else if (!okLong) key("ok");
+        if (e.getRepeatCount() == 0) { okLong = false; okDown = true; }
+        else if (okDown && !okLong && (e.isLongPress() || e.getEventTime() - e.getDownTime() > 550)) { okLong = true; key("menu"); }
+      } else { if (okDown && !okLong) key("ok"); okDown = false; }   // relâcher un OK appuyé ailleurs (menu Fire TV, clavier) ne valide rien
       return true;
     }
     if (down) {
@@ -181,8 +181,9 @@ public class MainActivity extends Activity {
     DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
       .setUserAgent(ua.isEmpty() ? UA : ua).setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(12000).setReadTimeoutMs(12000);
     if (!ref.isEmpty()) { Map<String, String> h = new HashMap<>(); h.put("Referer", ref); http.setDefaultRequestProperties(h); }
+    // Surtout pas FLAG_DETECT_ACCESS_UNITS : il fait échouer le décodeur toutes les 5 s sur les .ts qui marquent déjà leurs images.
     DefaultExtractorsFactory ex = new DefaultExtractorsFactory()
-      .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS);
+      .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES);
     player = new ExoPlayer.Builder(this, new DefaultRenderersFactory(this).setEnableDecoderFallback(true))
       .setMediaSourceFactory(new DefaultMediaSourceFactory(http, ex).setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy() {
         // Lien refusé ou absent dès le départ : inutile d'insister, la page passe au lien de secours.
@@ -225,19 +226,20 @@ public class MainActivity extends Activity {
   private void sendTracks(Tracks t) {
     audio.clear(); subs.clear(); audioIdx.clear(); subIdx.clear();
     JSONArray a = new JSONArray(), s = new JSONArray();
+    String mute = "";                  // format du son, si l'appareil ne sait en lire aucun
     for (Tracks.Group g : t.getGroups()) {
       boolean au = g.getType() == C.TRACK_TYPE_AUDIO;
       if (!au && g.getType() != C.TRACK_TYPE_TEXT) continue;
       for (int i = 0; i < g.length; i++) {
-        if (!g.isTrackSupported(i)) continue;
         Format f = g.getTrackFormat(i);
+        if (!g.isTrackSupported(i)) { if (au && f.sampleMimeType != null) mute = f.sampleMimeType; continue; }
         // Sous-titres « fantômes » que certains flux annoncent sans langue ni nom.
         if (!au && f.language == null && f.label == null && MimeTypes.APPLICATION_CEA608.equals(f.sampleMimeType)) continue;
         (au ? a : s).put(obj("lang", f.language == null ? "" : f.language, "label", f.label == null ? "" : f.label, "on", g.isTrackSelected(i)));
         (au ? audio : subs).add(g); (au ? audioIdx : subIdx).add(i);
       }
     }
-    send("tracks", obj("audio", a, "subs", s));
+    send("tracks", obj("audio", a, "subs", s, "mute", a.length() == 0 ? mute : ""));
   }
   private void choose(int type, List<Tracks.Group> groups, List<Integer> idx, int i) {
     if (player == null) return;

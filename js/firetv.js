@@ -63,6 +63,7 @@ var FireTV = (function () {
       if (ev === 'tracks') {
         // Seulement si la liste change : un simple changement de piste ne doit pas relancer le choix automatique.
         var k = JSON.stringify([m.audio.map(function (x) { return x.lang + x.label; }), m.subs.map(function (x) { return x.lang + x.label; })]), same = k === sig;
+        if (m.mute && !same) UI.toast('Son non lu par cet appareil (' + ({ 'audio/mpeg-L2': 'MP2', 'audio/ac3': 'Dolby AC3', 'audio/eac3': 'Dolby E-AC3', 'audio/vnd.dts': 'DTS', 'audio/vnd.dts.hd': 'DTS-HD', 'audio/true-hd': 'TrueHD' }[m.mute] || m.mute.replace('audio/', '')) + ')');
         sig = k; tracks(m); if (loaded && !same) emit('loadedmetadata'); return;
       }
       if (ev === 'ready') { if (m.d > 0) d = m.d; V.readyState = 4; if (!loaded) { loaded = true; emit('loadedmetadata'); } return; }

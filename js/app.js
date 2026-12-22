@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.18.0';
+  var VERSION = '1.18.1';
   // Nom de la touche « favori » : la télécommande du Fire TV n'a pas de bouton rouge.
   var fire = !!(window.FireTV && FireTV.on), FAV = fire ? 'OK maintenu' : 'bouton rouge (ou F)';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
@@ -24,7 +24,8 @@ var App = (function () {
     A.applyFx();
     Nav.init(); Player.init();
     Nav.onFocus = onFocus; Nav.onBack = onBack; Nav.onAction = onAction;
-    Player.onClose = function () { A.render(true); };
+    // Au retour d'une chaîne, la sélection revient sur la dernière regardée, même après avoir zappé.
+    Player.onClose = function (it) { A.render(true, it && it.type === 'live' && A.tab === 'live' ? it.key : null); };
     document.querySelectorAll('.tab').forEach(function (t) { t.addEventListener('click', function () { A.go(t.dataset.tab, true); }); });
     main.addEventListener('scroll', function () { tuck(); if (A.moreCheck) A.moreCheck(); });
     clock(); setInterval(clock, 15000);
@@ -37,7 +38,7 @@ var App = (function () {
           (Store.history().find(function (h) { return h.item.key === pr.lastChannel; }) || {}).item);
         if (last) Sources.group('live', last.group).then(function (l) { Player.open(last, l.length ? l : [last]); }, function () { Player.open(last, [last]); });
         return A.pending;
-      }, function (e) { A.go('settings'); setStatus(e.message, 'err'); })
+      }, function (e) { A.go('settings'); setStatus(e.message + (e.retry ? RETRY_MSG : ''), 'err'); if (e.retry) retryBoot(Store.source()); })
       .then(function () {
         var src = Store.source(), acc = src && src.type === 'xtream' && Store.get('account', null), left = Sources.daysLeft(acc);
         if (left !== null && left <= 7) setTimeout(function () { UI.toast(left < 0 ? 'Ton abonnement a expiré' : left === 0 ? 'Ton abonnement expire aujourd’hui' : 'Ton abonnement expire dans ' + left + ' jour' + (left > 1 ? 's' : '')); }, 1200);
@@ -45,6 +46,17 @@ var App = (function () {
       .then(function () { return introDone; })
       .then(function () { $('splash').classList.add('gone'); setTimeout(function () { Nav.focus(Nav.all().filter(function (el) { return !el.closest('#tabbar, #m-head'); })[0] || Nav.all()[0]); }, 50); });
   };
+  // Serveur en panne au démarrage : les identifiants sont bons, on réessaie seul tant que rien n'est touché.
+  var RETRY_MSG = ' Tes identifiants sont gardés, nouvel essai automatique toutes les 15 s.';
+  function retryBoot(src) {
+    var key = Sources.cacheKey(src); if (!key) return;
+    setTimeout(function () {
+      if (A.tab !== 'settings' || Sources.cacheKey(Store.source()) !== key || Sources.lib.lazy || Sources.lib.live.length) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) return retryBoot(src);
+      loadSource(src, function () {}, true).then(function () { if (A.tab === 'settings') { A.go('home', true); UI.toast('Le serveur répond de nouveau'); } },
+        function (e) { if (A.tab === 'settings') setStatus(e.message + (e.retry ? RETRY_MSG : ''), 'err'); if (e.retry) retryBoot(src); });
+    }, 15000);
+  }
   function splashStatus(m) { $('splash-status').textContent = m; }
   // Avec un cache : on affiche tout de suite, puis on rafraîchit en arrière-plan.
   function loadSource(src, progress, fresh) {
@@ -78,8 +90,11 @@ var App = (function () {
     if (focusContent) { var first = Nav.all().filter(function (el) { return main.contains(el); })[0]; if (first) Nav.focus(first); }
   };
 
-  A.render = function (keepFocus) {
-    var key = keepFocus && Nav.current && Nav.current.getAttribute('data-key');
+  // Vignette à resélectionner quand la liste arrive après coup (catégorie chargée en différé).
+  var wantKey = null;
+  A.render = function (keepFocus, want) {
+    var key = want || (keepFocus && Nav.current && Nav.current.getAttribute('data-key'));
+    wantKey = keepFocus && key && $('detail').classList.contains('hidden') ? key : null;
     var y = main.scrollTop;
     main.innerHTML = ''; A.moreCheck = null;
     if (!keepFocus) { main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter'); }
@@ -87,7 +102,13 @@ var App = (function () {
     if (keepFocus) {
       main.scrollTop = y;
       var el = key && main.querySelector('[data-key="' + CSS.escape(key) + '"]');
-      if (el) Nav.focus(el, { noScroll: true });
+      if (el) { wantKey = null; Nav.focus(el, { noScroll: !want }); }
+      else if (wantKey && A.tab === 'home' && A.pending) A.pending.then(function () {
+        if (wantKey !== key || A.tab !== 'home') return; wantKey = null;
+        if (Nav.current && document.body.contains(Nav.current)) return;   // une touche a déjà été appuyée
+        var late = main.querySelector('[data-key="' + CSS.escape(key) + '"]');
+        if (late) { main.scrollTop = y; Nav.focus(late); }
+      });
     }
   };
 
@@ -374,10 +395,10 @@ var App = (function () {
         grid.appendChild(UI.el('div', 'more', 'Chargement de la catégorie…'));
         Sources.group(kind, sel).then(function (items) {
           if (fillToken !== tk || !document.body.contains(grid)) return;
-          var had = grid.contains(Nav.current);
+          var had = grid.contains(Nav.current), want = wantKey;
           var b = side.querySelector('.group.active span:last-child'); if (b) b.textContent = items.length;
           draw(kind === 'live' ? items : items.slice().sort(function (a, b) { return (b.added || 0) - (a.added || 0); }));
-          if (had || !Nav.current || !document.body.contains(Nav.current)) { var f = grid.querySelector('.focusable'); if (f) Nav.focus(f); }
+          if (had || !Nav.current || !document.body.contains(Nav.current)) { var f = (want && grid.querySelector('[data-key="' + CSS.escape(want) + '"]')) || grid.querySelector('.focusable'); if (f) Nav.focus(f); }
         }, function (e) { if (fillToken === tk) grid.innerHTML = '<div class="more">Catégorie indisponible : ' + esc(e.message) + '</div>'; });
         return;
       }
@@ -399,6 +420,8 @@ var App = (function () {
       grid.appendChild(sentinel);
       if (!items.length) { sentinel.textContent = sel === '__fav' ? 'Aucun favori. ' + (fire ? 'Maintiens OK' : 'Appuie sur F (ou le bouton rouge)') + ' sur une vignette pour l’ajouter.' : 'Vide.'; return; }
       more();
+      var at = wantKey ? items.findIndex(function (x) { return x.key === wantKey; }) : -1; wantKey = null;
+      if (at < 2000) while (shown <= at) more();
       if (shown < items.length) A.moreCheck = function () {
         if (!document.body.contains(sentinel)) { A.moreCheck = null; return; }
         if (sentinel.getBoundingClientRect().top < main.clientHeight + 1500) more();
