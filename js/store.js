@@ -41,6 +41,7 @@ var Store = (function () {
     // Cache de la bibliothèque (IndexedDB : tient des dizaines de milliers de chaînes).
     cacheGet: function (key) { return idb('readonly', function (st) { return st.get(key); }).catch(function () { return null; }); },
     cacheSet: function (key, lib) { return idb('readwrite', function (st) { return st.put({ lib: lib, t: Date.now() }, key); }).catch(function (e) { console.warn('cache', e); }); },
+    cacheDel: function (keys) { return idb('readwrite', function (st) { var q = st.count(); keys.forEach(function (k) { st.delete(k); }); return q; }).catch(function () {}); },
     cacheClear: function () { return idb('readwrite', function (st) { return st.clear(); }).catch(function () {}); },
     clear: function () { this.cacheClear(); Object.keys(localStorage).filter(function (k) { return k.indexOf(P) === 0; }).forEach(function (k) { localStorage.removeItem(k); }); }
   };

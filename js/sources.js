@@ -157,12 +157,13 @@ var Sources = (function () {
     if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
     return s;
   }
-  function xtApi(action, extra, ms, acc) {
+  function xtApi(action, extra, ms, acc) { return getJSON(S.apiUrl(action, extra, acc), ms); }
+  S.apiUrl = function (action, extra, acc) {
     var x = acc || S.xt, u = x.base + '/player_api.php?username=' + encodeURIComponent(x.user) + '&password=' + encodeURIComponent(x.pass);
     if (action) u += '&action=' + action;
     if (extra) Object.keys(extra).forEach(function (k) { u += '&' + k + '=' + encodeURIComponent(extra[k]); });
-    return getJSON(u, ms);
-  }
+    return u;
+  };
   // Infos d'abonnement renvoyées par le serveur Xtream (date d'expiration, connexions…).
   S.account = function (u) {
     if (!u) return null;
@@ -272,6 +273,10 @@ var Sources = (function () {
     };
     var p = Store.cacheGet(ck).then(function (c) {
       if (c && c.lib && Date.now() - c.t < TTL) return c.lib.filter(function (x) { return !S.isHeader(x); });
+      // L'index de l'appareil connaît déjà cette catégorie : rien à demander au serveur.
+      return Index.cat(kind, g.id).then(function (r) { return r || older(c); });
+    });
+    function older(c) {
       if (!c || !c.lib) return fetchIt();
       // Contenu gardé mais ancien : on laisse 2,5 s au serveur, puis on l'affiche. La réponse, si elle vient, servira la fois suivante.
       var old = c.lib.filter(function (x) { return !S.isHeader(x); });
@@ -279,7 +284,7 @@ var Sources = (function () {
         var t = setTimeout(function () { res(old); }, 2500);
         fetchIt().then(function (items) { clearTimeout(t); if (catMem[mk]) catMem[mk] = { t: Date.now(), p: Promise.resolve(items) }; res(items); }, function () { clearTimeout(t); res(old); });
       });
-    });
+    }
     catMem[mk] = { t: Date.now(), p: p };
     p.catch(function () { delete catMem[mk]; });
     return p.then(keep);
@@ -303,76 +308,16 @@ var Sources = (function () {
     items.forEach(function (x) { if (!s[x.key]) { s[x.key] = 1; L[kind].push(x); } });
   }
 
-  // Catalogue complet d'un type, pour la recherche (chargé une fois, gardé 1 h).
-  var fullMem = {};
-  S.full = function (kind) {
-    var L = S.lib;
-    if (!L.lazy) return Promise.resolve(L[kind]);
-    var f = fullMem[kind];
-    if (f && f.lib === L && Date.now() - f.t < TTL) return f.p;
-    var gm = {}; L[GKEY[kind]].forEach(function (g) { gm[g.id] = g.name; });
-    var p = xtApi(ACT[kind]).then(function (arr) { return asArr(arr).map(function (x) { return MAP[kind](x, gm[x.category_id] || 'Autres'); }).filter(function (x) { return !S.isHeader(x); }); });
-    fullMem[kind] = { t: Date.now(), lib: L, p: p };
-    p.catch(function () { delete fullMem[kind]; });
-    return p;
+  // Ligne de l'index (js/index.js) -> élément de l'app, avec les identifiants d'aujourd'hui.
+  var gnames = {};
+  S.fromRow = function (kind, r) {
+    var m = gnames[kind]; if (!m || m.lib !== S.lib) { m = gnames[kind] = { lib: S.lib, n: {} }; S.lib[GKEY[kind]].forEach(function (g) { m.n[g.id] = g.name; }); }
+    var g = m.n[r[3]] || 'Autres';
+    return MAP[kind](kind === 'live' ? { stream_id: r[0], name: r[1], stream_icon: r[2], epg_channel_id: r[4], tv_archive: r[5] ? 1 : 0, tv_archive_duration: r[5] }
+      : kind === 'movies' ? { stream_id: r[0], name: r[1], stream_icon: r[2], container_extension: r[4], rating: r[5], added: r[6] }
+      : { series_id: r[0], name: r[1], cover: r[2], rating: r[4], last_modified: r[5], releaseDate: r[6], backdrop_path: r[7] ? [r[7]] : [] }, g);
   };
-  // Recherche : complète le catalogue en arrière-plan. La liste entière de chaque type est demandée d'un coup ; si elle est refusée
-  // ou n'est pas là au bout de 4 s (gros abonnement, Fire Stick), on parcourt aussi les catégories une par une.
-  //   o.groups(type) : noms des catégories à parcourir, dans l'ordre ; o.alive() : faux = arrêter, 'pause' = attendre ; o.step() : il y a du nouveau
-  var KINDS = ['live', 'movies', 'series'], sweepTk = null, walk = {}, fullFail = {};
-  function hasFull(k) { var f = fullMem[k]; return !!f && f.lib === S.lib && !!f.list && Date.now() - f.t < TTL; }
-  function walked(k) { var w = walk[k]; return !!w && w.lib === S.lib && w.end && Date.now() - w.end < TTL; }
-  function failed(k) { var f = fullFail[k]; return !!f && f.lib === S.lib && Date.now() - f.t < 600000; }
-  // Certains serveurs coupent la liste entière, ou la renvoient vide. Catégories absentes de cette liste : à demander une par une.
-  function holes(k, names) {
-    var has = {}, miss; fullMem[k].list.forEach(function (x) { has[x.group] = 1; });
-    miss = names.filter(function (n) { return !has[n]; });
-    return miss.length > Math.max(3, names.length / 10) ? names : miss;       // beaucoup d'absentes : liste coupée, on vérifie tout
-  }
-  // Liste où chercher : la liste entière, plus ce que les catégories ont donné en plus.
-  var pools = {};
-  function pool(k) {
-    var L = S.lib, own = L[k]; if (!L.lazy || !hasFull(k)) return own;
-    var full = fullMem[k].list, p = pools[k];
-    if (!p || p.full !== full) { p = pools[k] = { full: full, list: full.slice(), seen: {}, at: 0 }; full.forEach(function (x) { p.seen[x.key] = 1; }); }
-    for (; p.at < own.length; p.at++) if (!p.seen[own[p.at].key]) { p.seen[own[p.at].key] = 1; p.list.push(own[p.at]); }
-    return p.list;
-  }
-  S.searchReady = function () { return !S.lib.lazy || KINDS.every(walked); };
-  // Des catégories n'ont pas répondu : la recherche est incomplète.
-  S.searchHoles = function () { return !!S.lib.lazy && KINDS.some(function (k) { return walked(k) && walk[k].bad; }); };
-  S.searchProgress = function () {
-    var n = 0, all = 0;
-    KINDS.forEach(function (k) { var w = walk[k]; if (w && w.lib === S.lib && !w.end) { n += w.n; all += w.all; } });
-    return all ? n + ' / ' + all + ' catégories' : '';
-  };
-  // App en arrière-plan : on rend la mémoire de la recherche, sinon Android ferme l'app. `trims` : à refaire si on cherche de nouveau.
-  S.trims = 0;
-  S.trim = function () { fullMem = {}; pools = {}; plains = {}; walk = {}; sweepTk = null; S.trims++; };
-  S.sweep = function (o) {
-    var L = S.lib, tk = sweepTk = {};
-    if (!L.lazy) return;
-    var ok = function () { return tk === sweepTk && S.lib === L && o.alive(); };
-    KINDS.forEach(function (k) {
-      if (walked(k)) return;
-      var started = false, start = function () { if (!started) { started = true; browse(o.groups(k)); } };
-      if (failed(k)) return start();
-      setTimeout(start, 4000);
-      S.full(k).then(function (l) { if (fullMem[k] && fullMem[k].lib === L) fullMem[k].list = l; if (!ok()) return; o.step(); if (!started) { started = true; browse(holes(k, o.groups(k))); } }, function () { fullFail[k] = { lib: L, t: Date.now() }; start(); });
-      function browse(names) {
-        if (!ok()) return;
-        var w = walk[k] = { lib: L, n: 0, all: names.length, bad: 0, end: 0 };
-        (function next() {
-          var a = ok(); if (!a || walk[k] !== w) return;
-          if (a === 'pause') return setTimeout(next, 3000);
-          // La liste entière est arrivée pendant le parcours : ne restent que les catégories qui y manquent.
-          if (hasFull(k) && !w.cut) { w.cut = true; var h = holes(k, names); if (h !== names) { names = h.filter(function (n) { return names.indexOf(n) >= w.n; }); w.n = 0; w.all = names.length; } }
-          if (w.n >= names.length) { w.end = Date.now(); return o.step(); }
-          S.group(k, names[w.n]).catch(function () { w.bad++; }).then(function () { w.n++; if (ok()) o.step(); setTimeout(next, 30); });
-        })();
-      }
-    });
-  };
+  S.gkey = function (kind) { return GKEY[kind]; };
 
   // Détails d'un film (Xtream) : résumé, casting, fond.
   S.movieInfo = function (item) {
@@ -515,6 +460,7 @@ var Sources = (function () {
 
   // Texte comparable : sans accents ni ponctuation, « + » lu « plus ». Gardé par liste, elles peuvent être énormes.
   function plain(s) { return ' ' + norm(s).replace(/\+/g, ' plus ').replace(/[^a-z0-9\u0100-\uffff]+/g, ' ').trim(); }
+  S.plain = plain;
   var plains = {};
   function plainsOf(kind, list) {
     var c = plains[kind]; if (!c || c.list !== list) c = plains[kind] = { list: list, t: [] };
@@ -529,7 +475,7 @@ var Sources = (function () {
     var has = function (n) { return words.every(function (w) { return n.indexOf(w.length < 3 ? ' ' + w : w) >= 0; }); };
     // Les titres qui commencent par la recherche d'abord (« FR - » et autres préfixes ignorés), puis ceux qui la contiennent telle quelle.
     function f(kind) {
-      var list = pool(kind), t = plainsOf(kind, list), first = [], exact = [], other = [];
+      var list = S.lib[kind], t = plainsOf(kind, list), first = [], exact = [], other = [];
       for (var i = 0; i < list.length && first.length < 120; i++) {
         if (!has(t[i]) || (keep && !keep(kind, list[i]))) continue;
         (t[i].indexOf(p) === 0 || plain(S.title(list[i].name)).indexOf(p) === 0 || plain(S.shortGroup(list[i].name)).indexOf(p) === 0 ? first : t[i].indexOf(p) >= 0 ? exact : other).push(list[i]);

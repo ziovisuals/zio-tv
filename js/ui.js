@@ -59,7 +59,20 @@ var UI = (function () {
     var r = U.el('section', 'row');
     r.appendChild(U.el('h2', 'row-title', U.esc(title) + (opts.count ? ' <small>' + opts.count + '</small>' : '')));
     var shelf = U.el('div', 'shelf'); shelf.setAttribute('data-group', 'row:' + title);
-    items.slice(0, opts.max || (document.documentElement.classList.contains('lite') ? 18 : 40)).forEach(function (it) { shelf.appendChild(U.card(it, variant, onOpen, opts.sub ? opts.sub(it) : '')); });
+    var put = function (list) { list.forEach(function (it) { shelf.appendChild(U.card(it, variant, onOpen, opts.sub ? opts.sub(it) : '')); }); };
+    if (!opts.grow) put(items.slice(0, opts.max || (document.documentElement.classList.contains('lite') ? 18 : 40)));
+    else {
+      // Longue rangée : une douzaine de vignettes, les suivantes à mesure qu'on avance.
+      var n = 0, more = function (k) { put(items.slice(n, n + k)); n = Math.min(items.length, n + k); };
+      more(14);
+      shelf.addEventListener('scroll', function () { if (n < items.length && shelf.scrollLeft + shelf.clientWidth * 2 > shelf.scrollWidth) more(10); });
+      // Liste mise à jour pendant qu'on la regarde : rien ne bouge si les vignettes affichées sont les mêmes. Faux = rangée à refaire.
+      r.update = function (list, count) {
+        for (var i = 0; i < n; i++) if (!list[i] || list[i].key !== items[i].key) return false;
+        items = list; if (n < 14) more(14 - n);
+        r.querySelector('.row-title small') ? r.querySelector('.row-title small').textContent = count : 0; return true;
+      };
+    }
     r.appendChild(shelf);
     return r;
   };

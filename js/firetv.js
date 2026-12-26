@@ -86,7 +86,7 @@ var FireTV = (function () {
     Nav.press(a);
   };
   // Touche Accueil de la télécommande : on arrête la lecture (la position est gardée).
-  F.background = function () { if (window.Player && Player.isOpen()) Player.close(); App.remember(); Sources.trim(); };
+  F.background = function () { if (window.Player && Player.isOpen()) Player.close(); App.remember(); Index.sleep(); };
   // Retour après plus de 2 h (app 1.4) : la page ne se recharge que si une version plus récente est en ligne.
   F.foreground = function () {
     var s = document.querySelector('script[src*="js/app.js"]');

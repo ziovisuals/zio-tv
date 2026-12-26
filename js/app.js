@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.23.0';
+  var VERSION = '1.24.0';
   // Nom de la touche « favori » : la télécommande du Fire TV n'a pas de bouton rouge.
   var fire = !!(window.FireTV && FireTV.on), FAV = fire ? 'OK maintenu' : 'bouton rouge (ou F)';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
@@ -364,20 +364,18 @@ var App = (function () {
   // Doucement (une demande à la fois, en pause pendant la lecture) et avec une limite : la mémoire d'une télé est petite.
   var preToken;
   function preload() {
-    var lib = Sources.lib, tk = preToken = {}, todo = [], total = 0;
-    if (!lib.lazy) return;
-    [['live', 'liveGroups'], ['movies', 'movieGroups'], ['series', 'seriesGroups']].forEach(function (k) {
-      var lang = A.lang(k[0]);
-      pinsFirst(k[0], lib[k[1]].filter(function (g) { return (lang === '__all' || Sources.langOf(g.name) === lang) && !A.hidden(k[0], g.name); }))
-        .slice(0, 40).forEach(function (g, i) { todo.push({ kind: k[0], g: g, i: i }); });
+    Index.start({
+      groups: function (kind) { return searchGroups(kind).map(function (g) { return g.id; }); },
+      busy: function () { return Player.isOpen(); },
+      counted: function (kind) { if (A.tab === kind) Sources.lib[Sources.gkey(kind)].forEach(function (g) { if (g.count != null) count(kind, g); }); }
     });
-    todo.sort(function (a, b) { return a.i - b.i; });      // la 1re catégorie de chaque onglet d'abord
-    (function next() {
-      if (tk !== preToken || Sources.lib !== lib || !todo.length || total > 15000) return;
-      if (Player.isOpen()) return setTimeout(next, 5000);
-      var t = todo.shift();
-      Sources.group(t.kind, t.g.name).then(function (l) { total += l.length; count(t.kind, t.g); }, function () {}).then(function () { setTimeout(next, 300); });
-    })();
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(Index.start, 1500); });
+  // Catégories à parcourir : la langue choisie d'abord, les masquées jamais.
+  function searchGroups(kind) {
+    var lang = A.lang(kind), g = Sources.lib[Sources.gkey(kind)].filter(function (x) { return !A.hidden(kind, x.name); });
+    var mine = function (x) { return lang === '__all' || Sources.langOf(x.name) === lang; };
+    return pinsFirst(kind, g.filter(mine)).concat(g.filter(function (x) { return !mine(x); }));
   }
   function count(kind, g) {
     main.querySelectorAll('.group').forEach(function (b) { if (b._hide && b._hide.kind === kind && b._hide.name === g.name) b.lastChild.textContent = g.count; });
@@ -765,38 +763,48 @@ var App = (function () {
     box.appendChild(input); main.appendChild(UI.el('div', '', '')).style.height = '1rem'; main.appendChild(box);
     var res = UI.el('div'); main.appendChild(res);
     var note = UI.el('div', 'more'); main.appendChild(note);
-    var t, late, shownSig = null, sweptLib = null, sweptAt = 0, sweptN = 0, here = function () { return document.body.contains(res); };
-    // Résultats tout de suite avec ce qui est déjà chargé ; le reste du catalogue s'ajoute au fur et à mesure.
+    var t, late, rows = {}, shownFor = null, asked = 0, here = function () { return document.body.contains(res); };
+    // Pour chaque type : catégories masquées, et catégories de la langue choisie (elles passent devant).
+    function view(kind) {
+      var v = { hide: {}, mine: {} }, lang = A.lang(kind);
+      Sources.lib[Sources.gkey(kind)].forEach(function (g) { if (A.hidden(kind, g.name)) v.hide[g.id] = 1; else if (lang === '__all' || Sources.langOf(g.name) === lang) v.mine[g.id] = 1; });
+      return v;
+    }
+    function keep(kind, x) { return !A.hidden(kind, x.group); }
     function run() {
       clearTimeout(late); late = 0;
       searchQ = input.value;
-      var long = Sources.norm(searchQ).trim().length >= 2, r = Sources.search(searchQ, function (kind, x) { return !A.hidden(kind, x.group); });
-      var sig = long + '|' + ['live', 'movies', 'series'].map(function (k) { return r[k].map(function (x) { return x.key; }).join(','); }).join('|');
-      if (sig !== shownSig) {
-        shownSig = sig;
-        // La liste se complète pendant qu'on s'y promène : on reste sur la même vignette.
-        var cur = Nav.current && res.contains(Nav.current) ? Nav.current.getAttribute('data-key') : null;
-        res.innerHTML = '';
-        // Toutes les versions, avec leur langue et leur catégorie : le titre seul ne les distingue pas.
-        var o = function (l) { return { max: 120, count: l.length > 1 ? l.length : 0, sub: Sources.version }; };
-        if (r.live.length) res.appendChild(UI.row('Chaînes', r.live, 'square', open(r.live), o(r.live)));
-        if (r.movies.length) res.appendChild(UI.row('Films', r.movies, 'poster', open(), o(r.movies)));
-        if (r.series.length) res.appendChild(UI.row('Séries', r.series, 'poster', open(), o(r.series)));
-        if (cur) { var again = res.querySelector('[data-key="' + CSS.escape(cur) + '"]'); if ($('detail').classList.contains('hidden')) Nav.focus(again || input, { noScroll: !!again }); else if (again) Nav.current = again; }
-      }
-      var none = !r.live.length && !r.movies.length && !r.series.length, ready = Sources.searchReady(), pr = Sources.searchProgress();
-      note.textContent = !long ? '' : !ready ? (none ? 'Rien pour l’instant, la recherche continue…' : 'La recherche continue dans le reste du catalogue…') + (pr ? ' ' + pr : '')
-        : (none ? 'Aucun résultat pour « ' + searchQ + ' ».' : '') + (Sources.searchHoles() ? ' Une partie du catalogue ne répond pas : la recherche est peut-être incomplète.' : '');
-      if (long && !ready && (sweptLib !== Sources.lib || sweptN !== Sources.trims || Date.now() - sweptAt > 3600000)) { sweptLib = Sources.lib; sweptN = Sources.trims; sweptAt = Date.now(); Sources.sweep({ groups: searchGroups, alive: function () { return here() && (Player.isOpen() ? 'pause' : true); }, step: soon }); }
+      var q = searchQ, my = ++asked, long = Sources.norm(q).trim().length >= 2;
+      if (!Sources.lib.lazy) return paint(q, long, Sources.search(q, keep));
+      Index.search(q, view).then(function (r) {
+        if (my !== asked || !here()) return;
+        // Tout premier lancement, index pas fini : on ajoute ce qui a déjà été ouvert.
+        if (!Index.ready()) { var seen = Sources.search(q, keep); ['live', 'movies', 'series'].forEach(function (k) { var h = {}; r[k].forEach(function (x) { h[x.key] = 1; }); r[k] = r[k].concat(seen[k].filter(function (x) { return !h[x.key]; })); r.total[k] = Math.max(r.total[k] || 0, r[k].length); }); }
+        paint(q, long, r);
+      }, function () {});
+    }
+    function paint(q, long, r) {
+      // La liste se complète pendant qu'on s'y promène : on reste sur la même vignette.
+      var cur = Nav.current && res.contains(Nav.current) ? Nav.current.getAttribute('data-key') : null, moved = false, prev = null;
+      [['live', 'Chaînes', 'square'], ['movies', 'Films', 'poster'], ['series', 'Séries', 'poster']].forEach(function (d) {
+        var l = r[d[0]], old = rows[d[0]], n = r.total && r.total[d[0]] || l.length, el = null;
+        if (l.length) {
+          if (old && shownFor === q && old.update(l, n)) el = old;
+          else el = UI.row(d[1], l, d[2], open(d[0] === 'live' ? l : null), { grow: true, count: n, sub: Sources.version });
+        }
+        if (el !== old) { moved = true; if (old) old.remove(); if (el) res.insertBefore(el, prev ? prev.nextSibling : res.firstChild); rows[d[0]] = el; }
+        if (el) prev = el;
+      });
+      shownFor = q;
+      if (cur && moved && !(document.body.contains(Nav.current))) { var again = res.querySelector('[data-key="' + CSS.escape(cur) + '"]'); if ($('detail').classList.contains('hidden')) Nav.focus(again || input, { noScroll: !!again }); else if (again) Nav.current = again; }
+      var none = !r.live.length && !r.movies.length && !r.series.length, lazy = Sources.lib.lazy, ready = !lazy || Index.ready(), pr = Index.progress();
+      note.textContent = !long ? '' : !ready ? (none ? 'Rien pour l’instant, le catalogue se prépare…' : 'Le catalogue se prépare, d’autres résultats peuvent arriver…') + (pr ? ' ' + pr : '')
+        : (none ? 'Aucun résultat pour « ' + q + ' ».' : '') + (lazy && Index.holes() ? ' Une partie du catalogue ne répond pas : la recherche est peut-être incomplète.' : '');
     }
     function soon() { if (!late) late = setTimeout(function () { late = 0; if (here()) run(); }, 700); }
-    // La langue choisie d'abord, les catégories masquées jamais.
-    function searchGroups(kind) {
-      var lang = A.lang(kind), g = Sources.lib[kind === 'live' ? 'liveGroups' : kind === 'movies' ? 'movieGroups' : 'seriesGroups'].filter(function (x) { return !A.hidden(kind, x.name); });
-      var mine = function (x) { return lang === '__all' || Sources.langOf(x.name) === lang; };
-      return pinsFirst(kind, g.filter(mine)).concat(g.filter(function (x) { return !mine(x); })).map(function (x) { return x.name; });
-    }
-    input.addEventListener('input', function () { clearTimeout(t); t = setTimeout(run, 220); });
+    Index.onchange = function () { if (here() && !Player.isOpen()) soon(); };
+    if (Sources.lib.lazy && !Index.building() && !Index.ready()) preload();
+    input.addEventListener('input', function () { clearTimeout(t); t = setTimeout(run, 120); });
     if (searchQ) run();
   }
 

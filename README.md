@@ -66,6 +66,7 @@ Le dossier `tizen/` contient un `config.xml` de base. Copie les fichiers de l'ap
 
 - `index.html`, `css/app.css` : l'interface
 - `js/nav.js` : navigation spatiale à la télécommande
+- `js/index.js` : index léger du catalogue gardé sur l'appareil (nom, image, catégorie), recherche instantanée dans un worker
 - `js/sources.js` : M3U, Xtream (chaînes, films, séries, programme en cours), démo
 - `js/player.js` : lecteur robuste et écran de debug
 - `js/app.js` : pages, fiche détail, réglages
