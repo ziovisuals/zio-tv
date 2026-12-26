@@ -142,6 +142,8 @@ var FireTV = (function () {
       kb.querySelector('.k').appendChild(line);
     });
     document.body.appendChild(kb); Nav.push(kbKey); paintKb();
+    // Celui d'Amazon d'abord : on peut y coller un texte depuis le téléphone. S'il est annulé, le nôtre est dessous.
+    if (N.ask) N.ask(title, el.value);
   }
   function glyph(k) { return k.t ? k.c || '' : !maj ? k.c : ALT[k.c] || k.c.toUpperCase(); }
   function paintKb() {
@@ -176,7 +178,7 @@ var FireTV = (function () {
     paintKb(); return true;
   }
   // Texte tapé (ou collé depuis l'app Fire TV du téléphone) dans le clavier d'Amazon.
-  F.typed = function (t) { if (kb) { put(t); paintKb(); } };
+  F.typed = function (t) { if (kb) { put(t); closeKb(); } };
 
   // ---------- Mise à jour de l'app Android (rare : la page, elle, est toujours la dernière en ligne) ----------
   var upd = null, busy = false, line = null, canUpdate = typeof N.appCode === 'function' || !!N.appCode;
