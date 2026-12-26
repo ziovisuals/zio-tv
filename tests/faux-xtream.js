@@ -1,7 +1,7 @@
 // Faux serveur Xtream Codes pour tester Zio TV sans abonnement.
 // node tests/faux-xtream.js   -> http://127.0.0.1:8090, identifiants U / P
 // Options : GROS=20000 (ajoute autant de chaînes et de films) ; MEDIAS=dossier (direct.m3u8, direct.ts, film.mkv locaux).
-// Pannes à la demande : /panne?api=500&m3u8=404&ts=muet&film=coupe   (404, 500, muet = ne répond jamais, vide, html, coupe = s'arrête en route ; ok = fin)
+// Pannes à la demande : /panne?complet=muet (listes complètes) &api=500&m3u8=404&ts=muet&film=coupe   (404, 500, muet = ne répond jamais, vide, html, coupe = s'arrête en route ; ok = fin)
 // Tout est inventé ; les vidéos renvoient vers des flux de test publics (Mux, Apple).
 var http = require('http'), url = require('url'), fs = require('fs'), path = require('path');
 var MEDIAS = process.env.MEDIAS, GROS = +process.env.GROS || 0, panne = {}, journal = [];
@@ -91,6 +91,8 @@ http.createServer(function (req, res) {
   if (/^\/logo\//.test(p)) { res.writeHead(404); return res.end(); }
   var sorte = /^\/seg\//.test(p) || /\.m3u8$/.test(p) ? 'm3u8' : /^\/live\//.test(p) ? 'ts' : /^\/(movie|series|timeshift|streaming)\//.test(p) ? 'film' : p === '/player_api.php' ? 'api' : '';
   if (sorte && enPanne(sorte, res)) return;
+  // Listes complètes (sans numéro de catégorie), celles que demande la recherche : beaucoup de serveurs les refusent ou traînent.
+  if (sorte === 'api' && /^get_(live_streams|vod_streams|series)$/.test(q.action || '') && !q.category_id && enPanne('complet', res)) return;
   if (MEDIAS && sorte === 'm3u8') {
     if (/^\/seg\//.test(p)) return fichier(req, res, path.join(MEDIAS, path.basename(p)));
     return fs.readFile(path.join(MEDIAS, 'direct.m3u8'), 'utf8', function (e, t) {

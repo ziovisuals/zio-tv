@@ -300,17 +300,42 @@ var Sources = (function () {
     p.catch(function () { delete fullMem[kind]; });
     return p;
   };
-  // Une liste refusée par le serveur n'est redemandée qu'au bout d'une minute : la recherche se contente du reste.
-  var fullFail = {};
-  function failed(k) { var f = fullFail[k]; return !!f && f.lib === S.lib && Date.now() - f.t < 60000; }
-  S.fullReady = function () { return ['live', 'movies', 'series'].every(function (k) { return failed(k) || (fullMem[k] && fullMem[k].lib === S.lib && fullMem[k].done && Date.now() - fullMem[k].t < TTL); }); };
-  S.fullPartial = function () { return !!S.lib.lazy && ['live', 'movies', 'series'].some(failed); };
-  S.loadFull = function () {
-    var L = S.lib;
-    return Promise.all(['live', 'movies', 'series'].map(function (k) {
-      if (failed(k)) return [];
-      return S.full(k).then(function (l) { if (fullMem[k] && fullMem[k].lib === L) { fullMem[k].done = true; fullMem[k].list = l; } return l; }, function () { fullFail[k] = { lib: L, t: Date.now() }; return []; });
-    }));
+  // Recherche : complète le catalogue en arrière-plan. La liste entière de chaque type est demandée d'un coup ; si elle est refusée
+  // ou n'est pas là au bout de 4 s (gros abonnement, Fire Stick), on parcourt aussi les catégories une par une.
+  //   o.groups(type) : noms des catégories à parcourir, dans l'ordre ; o.alive() : faux = arrêter, 'pause' = attendre ; o.step() : il y a du nouveau
+  var KINDS = ['live', 'movies', 'series'], sweepTk = null, walk = {}, fullFail = {};
+  function hasFull(k) { var f = fullMem[k]; return !!f && f.lib === S.lib && !!f.list && Date.now() - f.t < TTL; }
+  function walked(k) { var w = walk[k]; return !!w && w.lib === S.lib && w.end && Date.now() - w.end < TTL; }
+  function failed(k) { var f = fullFail[k]; return !!f && f.lib === S.lib && Date.now() - f.t < 600000; }
+  S.searchReady = function () { return !S.lib.lazy || KINDS.every(function (k) { return hasFull(k) || walked(k); }); };
+  // Des catégories n'ont pas répondu : la recherche est incomplète.
+  S.searchHoles = function () { return !!S.lib.lazy && KINDS.some(function (k) { return !hasFull(k) && walked(k) && walk[k].bad; }); };
+  S.searchProgress = function () {
+    var n = 0, all = 0;
+    KINDS.forEach(function (k) { var w = walk[k]; if (!hasFull(k) && w && w.lib === S.lib) { n += w.n; all += w.all; } });
+    return all ? n + ' / ' + all + ' catégories' : '';
+  };
+  S.sweep = function (o) {
+    var L = S.lib, tk = sweepTk = {};
+    if (!L.lazy) return;
+    var ok = function () { return tk === sweepTk && S.lib === L && o.alive(); };
+    KINDS.forEach(function (k) {
+      if (hasFull(k) || walked(k)) return;
+      var started = false, start = function () { if (!started) { started = true; browse(); } };
+      if (failed(k)) return start();
+      setTimeout(start, 4000);
+      S.full(k).then(function (l) { if (fullMem[k] && fullMem[k].lib === L) fullMem[k].list = l; if (ok()) o.step(); }, function () { fullFail[k] = { lib: L, t: Date.now() }; start(); });
+      function browse() {
+        if (!ok() || hasFull(k)) return;
+        var names = o.groups(k), w = walk[k] = { lib: L, n: 0, all: names.length, bad: 0, end: 0 };
+        (function next() {
+          var a = ok(); if (!a || hasFull(k)) return;
+          if (a === 'pause') return setTimeout(next, 3000);
+          if (w.n >= names.length) { w.end = Date.now(); return o.step(); }
+          S.group(k, names[w.n]).catch(function () { w.bad++; }).then(function () { w.n++; if (ok()) o.step(); setTimeout(next, 30); });
+        })();
+      }
+    });
   };
 
   // Détails d'un film (Xtream) : résumé, casting, fond.
@@ -452,20 +477,30 @@ var Sources = (function () {
     S.lib = lib.langs ? lib : finish(lib);
   };
 
+  // Texte comparable : sans accents ni ponctuation, « + » lu « plus ». Gardé par liste, elles peuvent être énormes.
+  function plain(s) { return ' ' + norm(s).replace(/\+/g, ' plus ').replace(/[^a-z0-9\u0100-\uffff]+/g, ' ').trim(); }
+  var plains = {};
+  function plainsOf(kind, list) {
+    var c = plains[kind]; if (!c || c.list !== list) c = plains[kind] = { list: list, t: [] };
+    for (var i = c.t.length; i < list.length; i++) c.t.push(plain(list[i].name));
+    return c.t;
+  }
+  // Tous les mots tapés doivent être dans le titre, dans n'importe quel ordre : « bein 1 » trouve « BEIN SPORTS 1 ».
   // `keep(type, élément)` : écarte les catégories masquées.
   S.search = function (q, keep) {
-    q = norm(q); if (q.length < 2) return { live: [], movies: [], series: [] };
-    // Les titres qui commencent par la recherche d'abord (« FR - » et autres préfixes ignorés).
-    function f(kind, list) {
-      var first = [], other = [];
+    var p = plain(q), words = p.split(' ').filter(Boolean);
+    if (norm(q).trim().length < 2 || !words.length) return { live: [], movies: [], series: [] };
+    var has = function (n) { return words.every(function (w) { return n.indexOf(w.length < 3 ? ' ' + w : w) >= 0; }); };
+    // Les titres qui commencent par la recherche d'abord (« FR - » et autres préfixes ignorés), puis ceux qui la contiennent telle quelle.
+    function f(kind) {
+      var list = hasFull(kind) && S.lib.lazy ? fullMem[kind].list : S.lib[kind], t = plainsOf(kind, list), first = [], exact = [], other = [];
       for (var i = 0; i < list.length && first.length < 60; i++) {
-        var n = norm(list[i].name), at = n.indexOf(q); if (at < 0 || (keep && !keep(kind, list[i]))) continue;
-        (at === 0 || norm(S.title(list[i].name)).indexOf(q) === 0 || norm(S.shortGroup(list[i].name)).indexOf(q) === 0 ? first : other).push(list[i]);
+        if (!has(t[i]) || (keep && !keep(kind, list[i]))) continue;
+        (t[i].indexOf(p) === 0 || plain(S.title(list[i].name)).indexOf(p) === 0 || plain(S.shortGroup(list[i].name)).indexOf(p) === 0 ? first : t[i].indexOf(p) >= 0 ? exact : other).push(list[i]);
       }
-      return first.concat(other).slice(0, 60);
+      return first.concat(exact, other).slice(0, 60);
     }
-    var src = function (k) { var fm = fullMem[k]; return S.lib.lazy && fm && fm.lib === S.lib && fm.list ? fm.list : S.lib[k]; };
-    return { live: f('live', src('live')), movies: f('movies', src('movies')), series: f('series', src('series')) };
+    return { live: f('live'), movies: f('movies'), series: f('series') };
   };
   function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
   S.norm = norm;

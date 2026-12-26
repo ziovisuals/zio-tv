@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.22.0';
+  var VERSION = '1.22.1';
   // Nom de la touche « favori » : la télécommande du Fire TV n'a pas de bouton rouge.
   var fire = !!(window.FireTV && FireTV.on), FAV = fire ? 'OK maintenu' : 'bouton rouge (ou F)';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
@@ -750,20 +750,35 @@ var App = (function () {
     var input = UI.el('input', 'focusable'); input.placeholder = 'Chaînes, films, séries…'; input.value = searchQ;
     box.appendChild(input); main.appendChild(UI.el('div', '', '')).style.height = '1rem'; main.appendChild(box);
     var res = UI.el('div'); main.appendChild(res);
-    var t;
+    var note = UI.el('div', 'more'); main.appendChild(note);
+    var t, late, shownSig = null, sweptLib = null, sweptAt = 0, here = function () { return document.body.contains(res); };
+    // Résultats tout de suite avec ce qui est déjà chargé ; le reste du catalogue s'ajoute au fur et à mesure.
     function run() {
-      searchQ = input.value; res.innerHTML = '';
-      if (Sources.lib.lazy && searchQ.length >= 2 && !Sources.fullReady()) {
-        res.appendChild(UI.el('div', 'empty', 'Préparation de la recherche dans tout le catalogue… (une fois par heure)'));
-        Sources.loadFull().then(function () { if (document.body.contains(res)) run(); });
-        return;
+      clearTimeout(late); late = 0;
+      searchQ = input.value;
+      var long = Sources.norm(searchQ).trim().length >= 2, r = Sources.search(searchQ, function (kind, x) { return !A.hidden(kind, x.group); });
+      var sig = long + '|' + ['live', 'movies', 'series'].map(function (k) { return r[k].map(function (x) { return x.key; }).join(','); }).join('|');
+      if (sig !== shownSig) {
+        shownSig = sig;
+        // La liste se complète pendant qu'on s'y promène : on reste sur la même vignette.
+        var cur = Nav.current && res.contains(Nav.current) ? Nav.current.getAttribute('data-key') : null;
+        res.innerHTML = '';
+        if (r.live.length) res.appendChild(UI.row('Chaînes', r.live, 'square', open(r.live)));
+        if (r.movies.length) res.appendChild(UI.row('Films', r.movies, 'poster', open()));
+        if (r.series.length) res.appendChild(UI.row('Séries', r.series, 'poster', open()));
+        if (cur) { var again = res.querySelector('[data-key="' + CSS.escape(cur) + '"]'); if ($('detail').classList.contains('hidden')) Nav.focus(again || input, { noScroll: !!again }); else if (again) Nav.current = again; }
       }
-      var r = Sources.search(searchQ, function (kind, x) { return !A.hidden(kind, x.group); });
-      if (r.live.length) res.appendChild(UI.row('Chaînes', r.live, 'square', open(r.live)));
-      if (r.movies.length) res.appendChild(UI.row('Films', r.movies, 'poster', open()));
-      if (r.series.length) res.appendChild(UI.row('Séries', r.series, 'poster', open()));
-      if (searchQ.length >= 2 && !r.live.length && !r.movies.length && !r.series.length) res.appendChild(UI.el('div', 'empty', 'Aucun résultat pour « ' + esc(searchQ) + ' ».'));
-      if (searchQ.length >= 2 && Sources.fullPartial()) res.appendChild(UI.el('div', 'more', 'Une partie du catalogue ne répond pas : la recherche est peut-être incomplète.'));
+      var none = !r.live.length && !r.movies.length && !r.series.length, ready = Sources.searchReady(), pr = Sources.searchProgress();
+      note.textContent = !long ? '' : !ready ? (none ? 'Rien pour l’instant, la recherche continue…' : 'La recherche continue dans le reste du catalogue…') + (pr ? ' ' + pr : '')
+        : (none ? 'Aucun résultat pour « ' + searchQ + ' ».' : '') + (Sources.searchHoles() ? ' Une partie du catalogue ne répond pas : la recherche est peut-être incomplète.' : '');
+      if (long && !ready && (sweptLib !== Sources.lib || Date.now() - sweptAt > 3600000)) { sweptLib = Sources.lib; sweptAt = Date.now(); Sources.sweep({ groups: searchGroups, alive: function () { return here() && (Player.isOpen() ? 'pause' : true); }, step: soon }); }
+    }
+    function soon() { if (!late) late = setTimeout(function () { late = 0; if (here()) run(); }, 700); }
+    // La langue choisie d'abord, les catégories masquées jamais.
+    function searchGroups(kind) {
+      var lang = A.lang(kind), g = Sources.lib[kind === 'live' ? 'liveGroups' : kind === 'movies' ? 'movieGroups' : 'seriesGroups'].filter(function (x) { return !A.hidden(kind, x.name); });
+      var mine = function (x) { return lang === '__all' || Sources.langOf(x.name) === lang; };
+      return pinsFirst(kind, g.filter(mine)).concat(g.filter(function (x) { return !mine(x); })).map(function (x) { return x.name; });
     }
     input.addEventListener('input', function () { clearTimeout(t); t = setTimeout(run, 220); });
     if (searchQ) run();
