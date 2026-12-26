@@ -213,6 +213,11 @@ var Player = (function () {
   function humanReason(r) {
     if (navigator.onLine === false) return 'Pas de connexion internet.';
     r = String(r || '');
+    // Lecteur Android : la raison exacte, avec son code (à lire sur une photo de l'écran).
+    var c = (/ERROR_CODE_(\w+)/.exec(r) || [])[1];
+    if (c) return (/BAD_HTTP_STATUS/.test(c) ? 'Le serveur refuse cette chaîne : abonnement déjà utilisé sur un autre appareil, ou chaîne coupée.' :
+      /NETWORK_CONNECTION/.test(c) ? 'Le serveur des chaînes est injoignable depuis ce réseau.' : /^IO_/.test(c) ? 'Le serveur n’envoie pas la vidéo.' :
+      /^(DECOD|PARSING)/.test(c) ? 'Cet appareil n’arrive pas à lire ce format.' : 'Le flux s’est arrêté.') + ' (' + c.toLowerCase().replace(/_/g, ' ') + ')';
     if (/manifestLoad|NetworkError|HTTP|network|IOError/i.test(r)) return 'Le serveur ne répond pas pour cette chaîne.';
     if (/figée|stall/i.test(r)) return 'L’image s’est figée plusieurs fois.';
     if (/démarrage/i.test(r)) return 'Le flux ne démarre pas.';

@@ -122,6 +122,7 @@ var Mobile = (function () {
     }
     if (el._hide) {
       out.push({ label: 'Ouvrir', run: function () { el.click(); } });
+      out.push({ label: App.isPinned(el._hide.kind, el._hide.name) ? 'Ne plus épingler' : 'Épingler en haut', run: function () { act(el, 'pin'); } });
       out.push({ label: 'Masquer cette catégorie', danger: true, run: function () { act(el, 'fav'); } });
       return out;
     }

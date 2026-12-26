@@ -46,6 +46,7 @@ La bibliothèque est gardée en cache (IndexedDB) : l'app s'ouvre tout de suite 
 | 0 | — | chaîne précédente | aller au début |
 | 1–9 | — | taper un n° de chaîne | aller à 10–90 % |
 | F / rouge | ajouter à Ma liste | idem | idem |
+| Vert, ou OK maintenu sur Fire TV et téléphone | épingler une catégorie en haut | | |
 | D / jaune | — | écran de debug | écran de debug |
 | / | recherche | — | — |
 

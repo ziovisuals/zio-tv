@@ -475,3 +475,5 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 
 #version { position: fixed; right: 1.6rem; bottom: 1rem; z-index: 2; font-size: 1.05rem; font-weight: 600; color: rgba(235,235,245,.6); text-shadow: 0 1px 3px #000; pointer-events: none; }
 html.mobile #version { display: none; }   /* téléphone : la barre d'onglets est là, la version reste dans Réglages */
+.group .pin { font-style: normal; color: #ffd60a; }
+.group.focused .pin { color: #b38600; }

@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.20.1';
+  var VERSION = '1.21.0';
   // Nom de la touche « favori » : la télécommande du Fire TV n'a pas de bouton rouge.
   var fire = !!(window.FireTV && FireTV.on), FAV = fire ? 'OK maintenu' : 'bouton rouge (ou F)';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
@@ -46,7 +46,7 @@ var App = (function () {
         if (left !== null && left <= 7) setTimeout(function () { UI.toast(left < 0 ? 'Ton abonnement a expiré' : left === 0 ? 'Ton abonnement expire aujourd’hui' : 'Ton abonnement expire dans ' + left + ' jour' + (left > 1 ? 's' : '')); }, 1200);
       })
       .then(function () { return introDone; })
-      .then(function () { $('splash').classList.add('gone'); setTimeout(function () { Nav.focus(Nav.all().filter(function (el) { return !el.closest('#tabbar, #m-head'); })[0] || Nav.all()[0]); }, 50); });
+      .then(function () { setTimeout(preload, 3000); $('splash').classList.add('gone'); setTimeout(function () { Nav.focus(Nav.all().filter(function (el) { return !el.closest('#tabbar, #m-head'); })[0] || Nav.all()[0]); }, 50); });
   };
   // Serveur en panne au démarrage : les identifiants sont bons, on réessaie seul tant que rien n'est touché.
   var RETRY_MSG = ' Tes identifiants sont gardés, nouvel essai automatique toutes les 15 s.';
@@ -55,7 +55,7 @@ var App = (function () {
     setTimeout(function () {
       if (A.tab !== 'settings' || Sources.cacheKey(Store.source()) !== key || Sources.lib.lazy || Sources.lib.live.length) return;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) return retryBoot(src);
-      loadSource(src, function () {}, true).then(function () { if (A.tab === 'settings') { A.go('home', true); UI.toast('Le serveur répond de nouveau'); } },
+      loadSource(src, function () {}, true).then(function () { if (A.tab === 'settings') { A.go('home', true); UI.toast('Le serveur répond de nouveau'); preload(); } },
         function (e) { if (A.tab === 'settings') setStatus(e.message + (e.retry ? RETRY_MSG : ''), 'err'); if (e.retry) retryBoot(src); });
     }, 15000);
   }
@@ -89,7 +89,7 @@ var App = (function () {
     A.tab = tab;
     document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('active', t.dataset.tab === tab); });
     A.render();
-    if (focusContent) { var first = Nav.all().filter(function (el) { return main.contains(el); })[0]; if (first) Nav.focus(first); }
+    if (focusContent) { var first = main.querySelector('.group.active') || Nav.all().filter(function (el) { return main.contains(el); })[0]; if (first) Nav.focus(first); }
   };
 
   // Vignette à resélectionner quand la liste arrive après coup (catégorie chargée en différé).
@@ -134,7 +134,9 @@ var App = (function () {
     }, 450);
   }
 
+  var peekTimer = 0;
   function onFocus(el) {
+    clearTimeout(peekTimer); if (el._peek) peekTimer = setTimeout(function () { if (Nav.current === el) el._peek(); }, 350);
     var tab = el.closest('.tab');
     if (tab) {
       $('tabbar').classList.remove('tucked');
@@ -166,6 +168,7 @@ var App = (function () {
   function onAction(a) {
     if (a === 'search') { A.go('search'); var i = main.querySelector('input'); if (i) { Nav.focus(i); i.focus(); } return; }
     if ((a === 'fav' || a === 'red') && Nav.current && Nav.current._m) return toggleReminder(Nav.current._m, Nav.current);
+    if ((a === 'pin' || a === 'green') && Nav.current && Nav.current._hide) return togglePin(Nav.current._hide.kind, Nav.current._hide.name);
     if ((a === 'fav' || a === 'red') && Nav.current && Nav.current._hide) {
       var hd = Nav.current._hide, next = Nav.current.nextElementSibling || Nav.current.previousElementSibling, nk = next && next._hide;
       toggleHidden(hd.kind, hd.name);
@@ -239,7 +242,7 @@ var App = (function () {
     if (favs.length) main.appendChild(UI.row('Ma liste', favs, 'poster', open()));
     var inL = function (kind) { var lg = A.lang(kind); return function (g) { return (lg === '__all' || Sources.langOf(g.name) === lg) && !A.hidden(kind, g.name); }; };
     var lbl = function (kind, name) { return A.lang(kind) === '__all' ? name : Sources.shortGroup(name); };
-    L.liveGroups.filter(inL('live')).slice(0, 4).forEach(function (g) {
+    pinsFirst('live', L.liveGroups.filter(inL('live'))).slice(0, 4).forEach(function (g) {
       var items = L.live.filter(function (c) { return c.group === g.name; });
       main.appendChild(UI.row(lbl('live', g.name), items, 'square', open(items), { count: g.count }));
     });
@@ -248,7 +251,7 @@ var App = (function () {
       main.appendChild(UI.row('Films ajoutés récemment', recent, 'poster', open()));
     }
     if (L.series.length) main.appendChild(UI.row('Séries', L.series, 'poster', open()));
-    L.movieGroups.filter(inL('movies')).slice(0, 3).forEach(function (g) { main.appendChild(UI.row(lbl('movies', g.name), L.movies.filter(function (m) { return m.group === g.name; }), 'poster', open(), { count: g.count })); });
+    pinsFirst('movies', L.movieGroups.filter(inL('movies'))).slice(0, 3).forEach(function (g) { main.appendChild(UI.row(lbl('movies', g.name), L.movies.filter(function (m) { return m.group === g.name; }), 'poster', open(), { count: g.count })); });
   }
   // Accueil quand le catalogue se charge par catégorie : quelques catégories de la langue choisie.
   function homeLazy() {
@@ -273,7 +276,7 @@ var App = (function () {
         return list;
       }, function () { s.remove(); return []; }));
     };
-    var mg = L.movieGroups.filter(inL('movies')).slice(0, 3), sg = L.seriesGroups.filter(inL('series')).slice(0, 2), lg = L.liveGroups.filter(inL('live')).slice(0, 4);
+    var mg = pinsFirst('movies', L.movieGroups.filter(inL('movies'))).slice(0, 3), sg = pinsFirst('series', L.seriesGroups.filter(inL('series'))).slice(0, 2), lg = pinsFirst('live', L.liveGroups.filter(inL('live'))).slice(0, 4);
     lg.slice(0, 2).forEach(function (g) { add('live', g, 'square'); });
     mg.forEach(function (g) { add('movies', g, 'poster'); });
     sg.forEach(function (g) { add('series', g, 'poster'); });
@@ -320,6 +323,29 @@ var App = (function () {
   function resolveLive(items) { var m = {}; Sources.lib.live.forEach(function (c) { m[c.key] = c; }); return items.map(function (i) { return m[i.key] || i; }); }
 
   // ---------- Direct / Films / Séries : catégories à gauche, grille à droite ----------
+  // Catégories chargées d'avance, une par une, pour que Direct, Films et Séries s'ouvrent sans attente.
+  // Doucement (une demande à la fois, en pause pendant la lecture) et avec une limite : la mémoire d'une télé est petite.
+  var preToken;
+  function preload() {
+    var lib = Sources.lib, tk = preToken = {}, todo = [], total = 0;
+    if (!lib.lazy) return;
+    [['live', 'liveGroups'], ['movies', 'movieGroups'], ['series', 'seriesGroups']].forEach(function (k) {
+      var lang = A.lang(k[0]);
+      pinsFirst(k[0], lib[k[1]].filter(function (g) { return (lang === '__all' || Sources.langOf(g.name) === lang) && !A.hidden(k[0], g.name); }))
+        .slice(0, 40).forEach(function (g, i) { todo.push({ kind: k[0], g: g, i: i }); });
+    });
+    todo.sort(function (a, b) { return a.i - b.i; });      // la 1re catégorie de chaque onglet d'abord
+    (function next() {
+      if (tk !== preToken || Sources.lib !== lib || !todo.length || total > 15000) return;
+      if (Player.isOpen()) return setTimeout(next, 5000);
+      var t = todo.shift();
+      Sources.group(t.kind, t.g.name).then(function (l) { total += l.length; count(t.kind, t.g); }, function () {}).then(function () { setTimeout(next, 300); });
+    })();
+  }
+  function count(kind, g) {
+    main.querySelectorAll('.group').forEach(function (b) { if (b._hide && b._hide.kind === kind && b._hide.name === g.name) b.lastChild.textContent = g.count; });
+  }
+
   function live() { browse('live', 'Direct', Sources.lib.live, Sources.lib.liveGroups, 'square'); }
   function catalog(kind) { browse(kind, kind === 'movies' ? 'Films' : 'Séries', Sources.lib[kind], Sources.lib[kind === 'movies' ? 'movieGroups' : 'seriesGroups'], 'poster'); }
 
@@ -336,6 +362,23 @@ var App = (function () {
     return i < 0;
   }
 
+  // Catégories épinglées : en haut de la colonne, du Guide et de l'accueil. La dernière épinglée passe en premier.
+  A.isPinned = function (kind, name) { var p = Store.prefs().pins; return ((p && p[kind]) || []).indexOf(name) >= 0; };
+  function pinsFirst(kind, groups) {
+    var pins = (Store.prefs().pins || {})[kind] || []; if (!pins.length) return groups;
+    var top = pins.map(function (n) { return groups.filter(function (g) { return g.name === n; })[0]; }).filter(Boolean);
+    return top.concat(groups.filter(function (g) { return top.indexOf(g) < 0; }));
+  }
+  function togglePin(kind, name) {
+    var all = Object.assign({ live: [], movies: [], series: [] }, Store.prefs().pins || {}), l = (all[kind] || []).slice(), i = l.indexOf(name);
+    if (i >= 0) l.splice(i, 1); else l.unshift(name);
+    all[kind] = l; Store.setPref('pins', all);
+    UI.toast(i < 0 ? 'Catégorie épinglée en haut' : 'Catégorie désépinglée');
+    A.render(true);
+    var b = Array.prototype.filter.call(main.querySelectorAll('.group'), function (x) { return x._hide && x._hide.name === name; })[0];
+    if (b) Nav.focus(b);
+  }
+
   // Langue choisie (partagée entre Direct, Films et Séries). Par défaut : France si elle existe.
   A.lang = function (kind) {
     var langs = (Sources.lib.langs && Sources.lib.langs[kind]) || [], p = Store.prefs().lang;
@@ -345,7 +388,8 @@ var App = (function () {
 
   function browse(kind, title, all, groups, variant) {
     main.appendChild(UI.el('h1', 'page-title', title));
-    if (!all.length) { main.appendChild(UI.el('div', 'empty', 'Rien ici pour cette source. Ajoute une playlist ou un compte Xtream dans <b>Réglages</b>.')); return; }
+    // Avec Xtream, `all` est vide tant qu'aucune catégorie n'a été ouverte : c'est la liste des catégories qui compte.
+    if (!all.length && !groups.length) { main.appendChild(UI.el('div', 'empty', 'Rien ici pour cette source. Ajoute une playlist ou un compte Xtream dans <b>Réglages</b>.')); return; }
     var langs = (Sources.lib.langs && Sources.lib.langs[kind]) || [], lang = A.lang(kind);
     // Une langue dont toutes les catégories sont masquées (adultes…) disparaît de la barre.
     langs = langs.filter(function (l) { return l.code === lang || groups.some(function (g) { return Sources.langOf(g.name) === l.code && !A.hidden(kind, g.name); }); });
@@ -367,7 +411,7 @@ var App = (function () {
     }
 
     var inLang = function (g) { return (lang === '__all' || Sources.langOf(g) === lang) && !A.hidden(kind, g); };
-    var shownGroups = groups.filter(function (g) { return inLang(g.name); });
+    var shownGroups = pinsFirst(kind, groups.filter(function (g) { return inLang(g.name); }));
     var lazy = !!Sources.lib.lazy;
     var pool = lazy ? [] : lang === '__all' ? all : all.filter(function (x) { return inLang(x.group); });
 
@@ -377,14 +421,22 @@ var App = (function () {
     var favList = Store.favs().filter(function (f) { return (f.type === 'live') === (kind === 'live') && (kind !== 'series' || f.type === 'series') && (kind !== 'movies' || f.type === 'movie'); });
     var entries = (lazy ? [] : [{ id: '__all', name: kind === 'live' ? 'Toutes les chaînes' : 'Tout', count: pool.length }])
       .concat([{ id: '__fav', name: '★ Favoris', count: lazy ? favList.length : pool.filter(function (x) { return favKeys[x.key]; }).length }])
-      .concat(shownGroups.map(function (g) { return { id: g.name, name: lang === '__all' ? g.name : Sources.shortGroup(g.name), count: g.count }; }));
+      .concat(shownGroups.map(function (g) { return { id: g.name, pin: A.isPinned(kind, g.name), name: lang === '__all' ? g.name : Sources.shortGroup(g.name), count: g.count }; }));
     if (!entries.some(function (e) { return e.id === A.sel[kind]; })) A.sel[kind] = lazy ? ((entries[1] || entries[0]).id) : '__all';
     entries.forEach(function (g) {
-      var b = UI.el('button', 'group focusable' + (A.sel[kind] === g.id ? ' active' : ''), '<span>' + esc(g.name) + '</span><span>' + (g.count == null ? '' : g.count) + '</span>');
+      var b = UI.el('button', 'group focusable' + (A.sel[kind] === g.id ? ' active' : ''), '<span>' + (g.pin ? '<i class="pin">★</i> ' : '') + esc(g.name) + '</span><span>' + (g.count == null ? '' : g.count) + '</span>');
       if (g.id !== '__all' && g.id !== '__fav') b._hide = { kind: kind, name: g.id };
       b.onclick = function () { A.sel[kind] = g.id; side.querySelectorAll('.group').forEach(function (x) { x.classList.toggle('active', x === b); }); fill(); var f = grid.querySelector('.focusable'); if (f) Nav.focus(f); };
+      // Rester un instant sur une catégorie suffit à l'afficher, sans appuyer sur OK.
+      b._peek = function () {
+        if (A.sel[kind] === g.id || !document.body.contains(b) || (g.id === '__fav' && !favList.length)) return;
+        A.sel[kind] = g.id; side.querySelectorAll('.group').forEach(function (x) { x.classList.toggle('active', x === b); }); fill();
+      };
       side.appendChild(b);
     });
+
+    // En arrivant dans la colonne, on tombe sur la catégorie affichée, pas sur « Favoris ».
+    var act = side.querySelector('.group.active'); if (act) Nav.memory.set(side, act);
 
     // Grille chargée par paquets de 200 au fil du défilement : toutes les chaînes restent accessibles.
     var fillToken;
@@ -440,7 +492,7 @@ var App = (function () {
     main.appendChild(UI.el('h1', 'page-title', 'Guide TV'));
     if (!Sources.xt) { main.appendChild(UI.el('div', 'empty', 'Le guide et le replay viennent d’un compte Xtream : ajoute-le dans <b>Réglages</b>.')); return; }
     var lang = A.lang('live');
-    var groups = Sources.lib.liveGroups.filter(function (g) { return (lang === '__all' || Sources.langOf(g.name) === lang) && !A.hidden('live', g.name); });
+    var groups = pinsFirst('live', Sources.lib.liveGroups.filter(function (g) { return (lang === '__all' || Sources.langOf(g.name) === lang) && !A.hidden('live', g.name); }));
     var favs = Store.favs().filter(function (f) { return f.type === 'live'; });
     var entries = (favs.length ? [{ id: '__fav', name: '★ Favoris' }] : []).concat(groups.slice(0, 120).map(function (g) { return { id: g.name, name: lang === '__all' ? g.name : Sources.shortGroup(g.name) }; }));
     if (!entries.length) { main.appendChild(UI.el('div', 'empty', 'Aucune catégorie de chaînes.')); return; }
@@ -840,8 +892,11 @@ var App = (function () {
       loadSource(candidate, setStatus, true).then(function (lib) {
         Store.setSource(candidate);
         var a = candidate.type === 'xtream' && Store.get('account', null);
-        setStatus('OK : ' + lib.live.length + ' chaînes, ' + lib.movies.length + ' films, ' + lib.series.length + ' séries.' + (a ? ' ' + Sources.accountText(a) + '.' : ''), 'ok');
-        UI.toast('Source chargée');
+        // Avec Xtream, seules les catégories sont chargées à ce stade : annoncer « 0 chaînes » ferait croire à une panne.
+        var n = lib.lazy ? [lib.liveGroups.length, lib.movieGroups.length, lib.seriesGroups.length] : null;
+        setStatus((n ? 'Connecté : ' + n[0] + ' catégories de chaînes, ' + n[1] + ' de films, ' + n[2] + ' de séries.' : 'OK : ' + lib.live.length + ' chaînes, ' + lib.movies.length + ' films, ' + lib.series.length + ' séries.') + (a ? ' ' + Sources.accountText(a) + '.' : ''), 'ok');
+        UI.toast('Source chargée'); preload();
+        setTimeout(function () { if (A.tab === 'settings' && Sources.cacheKey(Store.source()) === Sources.cacheKey(candidate)) A.go(n && !n[0] || !n && !lib.live.length ? 'home' : 'live', true); }, 2500);
       }, function (e) { setStatus(e.message, 'err'); });
     };
     p1.appendChild(go);
