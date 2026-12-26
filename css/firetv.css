@@ -5,5 +5,18 @@ html.firetv.playing #ambient, html.firetv.playing #ambient-shade, html.firetv.pl
 #f-sheet { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(0,0,0,.6); }
 #f-sheet > div { width: 46rem; padding: 2.4rem; border-radius: 2.4rem; background: #232327; }
 #f-sheet h4 { font-size: 2.2rem; margin: 0 0 1.6rem; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#f-sheet p { font-size: 1.7rem; line-height: 1.45; margin: 0 0 1.4rem; text-align: center; color: rgba(235,235,245,.7); }
+#f-sheet p:empty { display: none; }
 #f-sheet button { display: block; width: 100%; padding: 1.4rem 2rem; margin-top: .8rem; border: 0; border-radius: 1.4rem; font: inherit; font-size: 1.9rem; font-weight: 600; color: #f5f5f7; background: rgba(255,255,255,.08); }
 #f-sheet button.cur { background: #fff; color: #000; }
+#f-kb { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; background: rgba(0,0,0,.72); }
+#f-kb > div { width: 92rem; padding: 2.4rem 3rem; border-radius: 2.4rem; background: #232327; text-align: center; }
+#f-kb h4 { font-size: 1.8rem; margin: 0 0 1rem; color: rgba(235,235,245,.7); font-weight: 600; }
+#f-kb p { height: 4.4rem; line-height: 4.4rem; margin: 0 0 1.6rem; padding: 0 1.6rem; border-radius: 1.2rem; background: #0c0c0f; font-size: 2.2rem; text-align: left; white-space: pre; overflow: hidden; }
+#f-kb p::after { content: '|'; color: #0a84ff; }
+#f-kb .k > div { display: flex; gap: .8rem; margin-bottom: .8rem; }
+#f-kb b { flex: 1; padding: 1.1rem 0; border-radius: 1.1rem; background: rgba(255,255,255,.08); font-size: 2.1rem; font-weight: 600; }
+#f-kb b.w { font-size: 1.5rem; flex: 1 1 auto; padding: 1.4rem 1rem; }
+#f-kb b.on { background: #0a84ff; }
+#f-kb b.cur { background: #fff; color: #000; }
+#f-kb small { display: block; margin-top: 1rem; font-size: 1.4rem; color: rgba(235,235,245,.5); }

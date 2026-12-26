@@ -2,14 +2,22 @@ package fr.ziovisuals.ziotv;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
@@ -17,9 +25,11 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 
 import androidx.annotation.OptIn;
+import androidx.core.content.FileProvider;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
@@ -47,6 +57,14 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -67,7 +85,9 @@ public class MainActivity extends Activity {
   private int gen = 0;
   private boolean live, okLong, okDown;
   private volatile boolean typing, started;
-  private long lastRepeat;
+  private long lastRepeat, leftAt;
+  private boolean debug, waitPerm, waitApk;
+  private volatile boolean fetching;
   private final List<Tracks.Group> audio = new ArrayList<>(), subs = new ArrayList<>();
   private final List<Integer> audioIdx = new ArrayList<>(), subIdx = new ArrayList<>();
 
@@ -82,7 +102,8 @@ public class MainActivity extends Activity {
     view.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
     root.addView(view, full());
     setContentView(root);
-    if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
+    debug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+    if (debug) WebView.setWebContentsDebuggingEnabled(true);
     openWeb();
     ui.post(ticker);
   }
@@ -259,6 +280,90 @@ public class MainActivity extends Activity {
     }
   };
 
+  // ---------- Clavier du Fire TV ----------
+  // Dans une vraie fenêtre Android : là, il s'ouvre toujours, et l'app Fire TV du téléphone peut y coller un texte.
+  private void askText(String label, String value) {
+    EditText t = new EditText(this);
+    t.setSingleLine(true);
+    t.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    t.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+    t.setText(value); t.setSelection(t.length());
+    AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle(label).setView(t)
+      .setPositiveButton("Valider", (x, w) -> js("window.FireTV&&FireTV.typed&&FireTV.typed(" + JSONObject.quote(t.getText().toString()) + ")"))
+      .setNegativeButton("Annuler", null).create();
+    t.setOnEditorActionListener((v, id, e) -> { if (id == EditorInfo.IME_ACTION_DONE) { d.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); return true; } return false; });
+    d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    d.show(); t.requestFocus();
+    t.postDelayed(() -> ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(t, InputMethodManager.SHOW_FORCED), 250);
+  }
+
+  // ---------- Mise à jour de l'app ----------
+  // Adresse fixe : la page ne peut pas faire installer autre chose. Android vérifie en plus que la signature est la nôtre.
+  private String updateBase() { return debug ? "http://10.0.2.2:8099/" : "https://ziovisuals.github.io/zio-tv/"; }
+  private File apk() { return new File(new File(getCacheDir(), "maj"), "zio-tv.apk"); }
+  private boolean mayInstall() { return Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls(); }
+  private void tell(String ev, String v) { ui.post(() -> js("window.FireTV&&FireTV.fromUpdate&&FireTV.fromUpdate('" + ev + "','" + v + "')")); }
+  private static String sha(File f) throws Exception {
+    MessageDigest d = MessageDigest.getInstance("SHA-256");
+    try (InputStream in = new FileInputStream(f)) { byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) d.update(b, 0, n); }
+    StringBuilder s = new StringBuilder(); for (byte x : d.digest()) s.append(String.format("%02x", x)); return s.toString();
+  }
+  private void fetchUpdate(String want) {
+    if (fetching) return;
+    fetching = true;
+    new Thread(() -> {
+      HttpURLConnection c = null;
+      try {
+        File f = apk(); f.getParentFile().mkdirs();
+        if (!f.exists() || !sha(f).equals(want)) {      // déjà téléchargée la fois d'avant : on ne recommence pas
+          c = (HttpURLConnection) new URL(updateBase() + "tv.apk?v=" + want).openConnection();
+          c.setConnectTimeout(15000); c.setReadTimeout(20000);
+          if (c.getResponseCode() != 200) throw new Exception("HTTP");
+          long size = c.getContentLength(), got = 0; int last = -1;
+          try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(f)) {
+            byte[] b = new byte[65536]; int n;
+            while ((n = in.read(b)) > 0) { out.write(b, 0, n); got += n; int p = size > 0 ? (int) (got * 100 / size) : 0; if (p != last) { last = p; tell("progress", "" + p); } }
+          }
+          if (!sha(f).equals(want)) { f.delete(); throw new Exception("incomplet"); }
+        }
+        ui.post(this::installUpdate);
+      } catch (Exception e) { tell("error", "download"); }
+      finally { fetching = false; if (c != null) c.disconnect(); }
+    }).start();
+  }
+  private void installUpdate() {
+    if (!mayInstall()) { waitApk = true; askInstallRight(); return; }
+    waitApk = false;
+    try {
+      startActivity(new Intent(Intent.ACTION_VIEW)
+        .setDataAndType(FileProvider.getUriForFile(this, getPackageName() + ".maj", apk()), "application/vnd.android.package-archive")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+      tell("install", "");
+    } catch (Exception e) { tell("error", "install"); }
+  }
+  // L'écran exact d'abord ; certains Fire OS ne l'ont pas et rangent ce réglage dans les options pour les développeurs.
+  private void askInstallRight() {
+    waitPerm = true;
+    Intent[] tries = { new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())),
+      new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS), new Intent(Settings.ACTION_SETTINGS) };
+    for (Intent i : tries) try { startActivity(i); return; } catch (Exception ignored) {}
+    waitPerm = false; tell("right", "0");
+  }
+  @Override protected void onResume() {
+    super.onResume();
+    if (!waitPerm) return;
+    waitPerm = false;
+    boolean ok = mayInstall();
+    tell("right", ok ? "1" : "0");
+    if (ok && waitApk) installUpdate(); else waitApk = false;
+  }
+  // L'app reste souvent ouverte des jours en arrière-plan : au retour, on recharge la page pour prendre la dernière version en ligne.
+  @Override protected void onStart() {
+    super.onStart();
+    if (leftAt > 0 && web != null && !waitPerm && SystemClock.elapsedRealtime() - leftAt > (debug ? 20000 : 2 * 3600000L)) { typing = false; web.loadUrl("file:///android_asset/www/index.html"); }
+    leftAt = 0;
+  }
+
   // ---------- Ce que la page peut demander ----------
   private class Bridge {
     @JavascriptInterface public void load(int g, String url, String ua, String ref, boolean isLive) {
@@ -291,11 +396,18 @@ public class MainActivity extends Activity {
         if (on) { web.requestFocus(); im.showSoftInput(web, 0); } else im.hideSoftInputFromWindow(web.getWindowToken(), 0);
       });
     }
+    @JavascriptInterface public void ask(String label, String value) { ui.post(() -> askText(label, value)); }
+    @JavascriptInterface public int appCode() { return BuildConfig.VERSION_CODE; }
+    @JavascriptInterface public String appName() { return BuildConfig.VERSION_NAME; }
+    @JavascriptInterface public String updateUrl() { return updateBase(); }
+    @JavascriptInterface public boolean canInstall() { return mayInstall(); }
+    @JavascriptInterface public void askInstall() { ui.post(MainActivity.this::askInstallRight); }
+    @JavascriptInterface public void update(String sha) { if (sha != null && sha.matches("[0-9a-f]{64}")) fetchUpdate(sha); }
     @JavascriptInterface public void exit() { ui.post(MainActivity.this::finish); }
   }
   private boolean wasPaused() { return player.getPlaybackState() == Player.STATE_READY && !player.getPlayWhenReady() && player.getCurrentPosition() > 0; }
 
   // Touche Accueil ou mise en veille : la lecture s'arrête, la position est gardée par la page.
-  @Override protected void onStop() { super.onStop(); if (player != null) player.pause(); js("window.FireTV&&FireTV.background&&FireTV.background()"); }
+  @Override protected void onStop() { super.onStop(); leftAt = SystemClock.elapsedRealtime(); if (player != null) player.pause(); js("window.FireTV&&FireTV.background&&FireTV.background()"); }
   @Override protected void onDestroy() { ui.removeCallbacksAndMessages(null); stopPlayer(); if (web != null) { root.removeView(web); web.destroy(); web = null; } super.onDestroy(); }
 }

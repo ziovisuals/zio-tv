@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.18.1';
+  var VERSION = '1.19.0';
   // Nom de la touche « favori » : la télécommande du Fire TV n'a pas de bouton rouge.
   var fire = !!(window.FireTV && FireTV.on), FAV = fire ? 'OK maintenu' : 'bouton rouge (ou F)';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
@@ -893,6 +893,7 @@ var App = (function () {
     }
     var p4 = UI.el('div', 'settings-panel'); p4.innerHTML = '<h3>Données</h3>';
     p4.appendChild(UI.el('p', 'note', 'Zio TV ' + VERSION + (window.ZIOTV_ORIGIN ? ' · version ' + window.ZIOTV_ORIGIN : '') + (window.ZIOTV_OFFLINE_REASON ? ' (' + esc(window.ZIOTV_OFFLINE_REASON) + ')' : '')));
+    var ul = fire && FireTV.updateLine && FireTV.updateLine(); if (ul) p4.appendChild(ul);
     var clr = UI.el('button', 'btn focusable', 'Tout effacer (source, favoris, historique)');
     clr.onclick = function () { Store.clear(); form = { type: null }; UI.toast('Données effacées'); location.reload(); };
     p4.appendChild(clr); s.appendChild(p4);

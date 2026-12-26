@@ -15,7 +15,8 @@ Il faut un Fire TV Stick sous **Fire OS 6 ou plus récent** (Paramètres > Ma Fi
    `ziovisuals.github.io/zio-tv/tv.apk`
 
 2. Le fichier (moins de 5 Mo) se télécharge. Choisis **Installer**, puis **Ouvrir**.
-3. Dans Zio TV, va dans **Réglages** et entre ton abonnement, comme sur la Samsung. Il reste sur le Fire TV.
+3. Dans Zio TV, va dans **Réglages** et entre ton abonnement. OK sur un champ ouvre le clavier de Zio TV ; sa touche **Clavier Fire TV** ouvre celui d'Amazon. L'abonnement reste sur ce Fire TV.
+4. De retour sur l'accueil, Zio TV propose **Mises à jour faciles** : choisis **Autoriser**, active **Zio TV**, puis Retour. À faire une seule fois.
 
 Zio TV se trouve ensuite dans **Mes applications**. Pour la mettre sur l'accueil : touche ☰ sur son icône, puis « Déplacer ».
 
@@ -32,9 +33,9 @@ Zio TV se trouve ensuite dans **Mes applications**. Pour la mettre sur l'accueil
 
 ## Bon à savoir
 
-- Les nouveautés de Zio TV arrivent toutes seules : l'app charge la dernière version en ligne au démarrage. Il faut réinstaller seulement si le lecteur Android lui-même change.
+- Les nouveautés de Zio TV arrivent toutes seules : l'app charge la dernière version en ligne au démarrage. Si la partie Android change, « Mise à jour de Zio TV » s'affiche sur l'accueil : OK, puis confirmer. Plus besoin de Downloader (à partir de l'app 1.2).
 - Le lecteur Android lit le `.ts`, le `.m3u8`, le `.mp4` et le `.mkv`. La 4K et le HEVC dépendent du modèle.
 
 ## Pour refabriquer l'app
 
-`firetv/construire.sh` la compile sur le MacBook Air et écrit `tv.apk`. **Garde le dossier `firetv/cle/`** (il n'est pas publié) : sans cette clé, une nouvelle version ne pourra pas remplacer l'ancienne.
+`firetv/construire.sh` la compile sur le MacBook Air et écrit `tv.apk` et `tv.json` (à publier ensemble). Pour que les apps déjà installées proposent la mise à jour, augmente `versionCode` et `versionName` dans `app/build.gradle`. **Garde le dossier `firetv/cle/`** (il n'est pas publié) : sans cette clé, une nouvelle version ne pourra pas remplacer l'ancienne.

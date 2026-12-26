@@ -81,6 +81,7 @@ var FireTV = (function () {
     if (!window.App || !document.getElementById('player')) return;
     var s = document.activeElement;
     if (s && /^(INPUT|SELECT|TEXTAREA)$/.test(s.tagName)) { s.blur(); if (a === 'back' || a === 'ok') return; }
+    if (kb && a === 'menu') return;
     if (a === 'menu') { if (Player.isOpen()) Nav.press('options'); else if (!sheet) openSheet(Nav.current); return; }
     Nav.press(a);
   };
@@ -94,9 +95,13 @@ var FireTV = (function () {
     var acts = el ? Mobile.actionsFor(el) : [];
     if (!acts.length) { UI.toast('Pas d’action ici'); return; }
     var it = UI.items.get(el);
+    showSheet(el._m ? (el._m.away ? el._m.home + ' – ' + el._m.away : el._m.title) : el._hide ? el._hide.name : it ? UI.name(it) : '', '', acts);
+  }
+  function showSheet(title, text, acts) {
+    if (sheet) closeSheet();
     sheet = document.createElement('div'); sheet.id = 'f-sheet'; sel = 0;
-    sheet.innerHTML = '<div><h4></h4></div>';
-    sheet.querySelector('h4').textContent = el._m ? (el._m.away ? el._m.home + ' – ' + el._m.away : el._m.title) : el._hide ? el._hide.name : it ? UI.name(it) : '';
+    sheet.innerHTML = '<div><h4></h4><p></p></div>';
+    sheet.querySelector('h4').textContent = title; sheet.querySelector('p').textContent = text;
     acts.forEach(function (a, i) {
       var b = document.createElement('button'); b.textContent = a.label; if (!i) b.className = 'cur';
       sheet.firstChild.appendChild(b);
@@ -108,21 +113,133 @@ var FireTV = (function () {
   function closeSheet() { if (sheet) sheet.remove(); sheet = null; Nav.pop(sheetKey); }
   function sheetKey(a) {
     var n = sheet._acts.length;
+    if (!n && a !== 'back') return true;
     if (a === 'up' || a === 'down') {
       sel = (sel + (a === 'up' ? -1 : 1) + n) % n;
       Array.prototype.forEach.call(sheet.querySelectorAll('button'), function (b, i) { b.classList.toggle('cur', i === sel); });
     } else if (a === 'ok') { var run = sheet._acts[sel].run; closeSheet(); run(); }
-    else if (a === 'back') closeSheet();
+    else if (a === 'back') { if (sheet._back) sheet._back(); closeSheet(); }
     return true;
   }
 
+  // ---------- Clavier à l'écran ----------
+  // Celui du Fire TV ne s'ouvre pas toujours quand c'est une page web qui le demande : Zio TV a donc le sien.
+  var ROWS = ['1234567890', 'azertyuiop', 'qsdfghjklm', 'wxcvbn.:/-', '_@?=&%+#!*'], ALT = { '_': '$', '@': '~', '?': ',', '=': ';', '&': "'", '%': '"', '+': '(', '#': ')', '!': '[', '*': ']' };
+  var kb = null, kr = 1, kc = 0, maj = false;
+  function keyboard(el) {
+    if (kb) return;
+    kb = document.createElement('div'); kb.id = 'f-kb'; kb._el = el; kr = 1; kc = 0; maj = false;
+    var lab = el.closest('.field'), title = lab && lab.querySelector('label') ? lab.querySelector('label').textContent : el.placeholder || 'Texte';
+    kb.innerHTML = '<div><h4></h4><p></p><div class="k"></div><small>⏪ effacer · Lecture/Pause valider · Retour fermer</small></div>';
+    kb.querySelector('h4').textContent = title;
+    var rows = ROWS.map(function (r) { return r.split('').map(function (c) { return { c: c }; }); });
+    rows.push([{ t: 'Maj', f: 'maj' }, { t: 'Espace', c: ' ' }, { t: 'http://', c: 'http://' }, { t: '.com', c: '.com' }, { t: 'Effacer', f: 'del' }, { t: 'Tout effacer', f: 'clear' }]
+      .concat(typeof N.ask === 'function' || N.ask ? [{ t: 'Clavier Fire TV', f: 'sys' }] : [], [{ t: 'Valider', f: 'ok' }]));
+    kb._rows = rows;
+    rows.forEach(function (r) {
+      var line = document.createElement('div');
+      r.forEach(function (k) { k.el = document.createElement('b'); if (k.t) k.el.className = 'w'; line.appendChild(k.el); });
+      kb.querySelector('.k').appendChild(line);
+    });
+    document.body.appendChild(kb); Nav.push(kbKey); paintKb();
+  }
+  function glyph(k) { return k.t ? k.c || '' : !maj ? k.c : ALT[k.c] || k.c.toUpperCase(); }
+  function paintKb() {
+    kb.querySelector('p').textContent = kb._el.value;      // en clair, même un mot de passe : à la télécommande, il faut voir ce qu'on tape
+    var p = kb.querySelector('p'); p.scrollLeft = p.scrollWidth;
+    kb._rows.forEach(function (r, i) { r.forEach(function (k, j) {
+      k.el.textContent = k.t || glyph(k); k.el.classList.toggle('cur', i === kr && j === kc); k.el.classList.toggle('on', k.f === 'maj' && maj);
+    }); });
+  }
+  function put(v) { kb._el.value = v; kb._el.dispatchEvent(new Event('input')); }
+  function closeKb() { var el = kb._el; kb.remove(); kb = null; Nav.pop(kbKey); if (document.body.contains(el)) Nav.focus(el); }
+  function kbKey(a) {
+    var v = kb._el.value, n = kb._rows[kr].length;
+    if (a === 'left') kc = (kc + n - 1) % n;
+    else if (a === 'right') kc = (kc + 1) % n;
+    else if (a === 'up' || a === 'down') {
+      kr = (kr + (a === 'up' ? -1 : 1) + kb._rows.length) % kb._rows.length;
+      var m = kb._rows[kr].length; if (m !== n) kc = Math.min(m - 1, Math.floor((kc + 0.5) * m / n));
+    }
+    else if (a === 'rw') put(v.slice(0, -1));
+    else if (/^n\d$/.test(a)) put(v + a.slice(1));
+    else if (a === 'back' || a === 'playpause' || a === 'play') { closeKb(); return true; }
+    else if (a === 'ok') {
+      var k = kb._rows[kr][kc];
+      if (k.f === 'maj') maj = !maj;
+      else if (k.f === 'del') put(v.slice(0, -1));
+      else if (k.f === 'clear') put('');
+      else if (k.f === 'sys') N.ask(kb.querySelector('h4').textContent, v);
+      else if (k.f === 'ok') { closeKb(); return true; }
+      else put(v + glyph(k));
+    }
+    paintKb(); return true;
+  }
+  // Texte tapé (ou collé depuis l'app Fire TV du téléphone) dans le clavier d'Amazon.
+  F.typed = function (t) { if (kb) { put(t); paintKb(); } };
+
+  // ---------- Mise à jour de l'app Android (rare : la page, elle, est toujours la dernière en ligne) ----------
+  var upd = null, busy = false, line = null, canUpdate = typeof N.appCode === 'function' || !!N.appCode;
+  function checkUpdate() {
+    if (!canUpdate) return;
+    var x = new XMLHttpRequest();
+    x.onload = function () {
+      try { var j = JSON.parse(x.responseText); upd = x.status === 200 && j.code > N.appCode() && /^[0-9a-f]{64}$/.test(j.sha) ? j : null; } catch (e) {}
+      paintLine();
+    };
+    x.open('GET', N.updateUrl() + 'tv.json?t=' + Date.now(), true); x.timeout = 10000; x.send();
+  }
+  // On ne propose rien pendant un film, une saisie ou un autre menu.
+  function calm() {
+    var s = document.activeElement, sp = document.getElementById('splash');
+    return !sheet && !kb && !busy && !Player.isOpen() && App.tab === 'home' && !(s && /^(INPUT|SELECT|TEXTAREA)$/.test(s.tagName)) && (!sp || sp.classList.contains('gone'));
+  }
+  function propose() {
+    if (!canUpdate || !calm()) return;
+    var later = Store.get('majPlusTard', null) || {};
+    if (upd) { if (later.code !== upd.code || Date.now() > later.until) offer(); return; }
+    var src = Store.source();
+    if (!N.canInstall() && src && src.type !== 'demo' && !Store.get('majDroit', false)) {
+      Store.set('majDroit', true);
+      showSheet('Mises à jour faciles', 'Autorise Zio TV à installer ses mises à jour : active « Zio TV » sur l’écran suivant, puis appuie sur Retour. À faire une seule fois.',
+        [{ label: 'Autoriser', run: function () { N.askInstall(); } }, { label: 'Plus tard', run: function () {} }]);
+    }
+  }
+  function offer() {
+    var u = upd, wait = function () { Store.set('majPlusTard', { code: u.code, until: Date.now() + 20 * 3600000 }); };
+    showSheet('Mise à jour de Zio TV', 'Une nouvelle version est prête. Appuie sur OK, puis confirme sur l’écran suivant (« Installer » ou « Mettre à jour »). Tes réglages restent.',
+      [{ label: 'Mettre à jour', run: function () { busy = true; showSheet('Mise à jour de Zio TV', 'Téléchargement…', []); N.update(u.sha); } }, { label: 'Plus tard', run: wait }]);
+    sheet._back = wait;
+  }
+  F.fromUpdate = function (ev, v) {
+    if (ev === 'progress') { if (sheet && busy) sheet.querySelector('p').textContent = 'Téléchargement… ' + v + ' %'; return; }
+    if (ev === 'right') { paintLine(); if (v === '1') UI.toast('Mises à jour autorisées'); else UI.toast('Pas encore autorisé : Réglages > Application Fire TV'); if (v === '1' && busy) return; }
+    if (ev === 'error') UI.toast(v === 'download' ? 'Téléchargement impossible, réessaie plus tard' : 'Installation impossible sur cet appareil');
+    if (upd && ev !== 'right' || busy) Store.set('majPlusTard', { code: upd ? upd.code : 0, until: Date.now() + 3600000 });
+    if (busy) { busy = false; closeSheet(); }
+  };
+  function paintLine() {
+    if (line) line.innerHTML = '<span>Application Fire TV</span><em>' + (upd ? 'Mise à jour disponible' : !N.canInstall() ? 'Autoriser les mises à jour' : 'À jour (' + N.appName() + ')') + '</em>';
+  }
+  // Ligne des Réglages
+  F.updateLine = function () {
+    if (!canUpdate) return null;
+    line = UI.el('button', 'toggle-line focusable'); paintLine(); checkUpdate();
+    line.onclick = function () { if (upd) offer(); else if (!N.canInstall()) N.askInstall(); else { checkUpdate(); UI.toast('Zio TV est à jour'); } };
+    return line;
+  };
+
   F.setup = function () {
+    setTimeout(checkUpdate, 3000); setInterval(checkUpdate, 6 * 3600000); setInterval(propose, 4000);
     // L'interface devient transparente seulement pendant la lecture, pour laisser voir la vidéo derrière.
     var p = document.getElementById('player');
     var sync = function () { var open = !p.classList.contains('hidden'); root.classList.toggle('playing', open); N.setPlaying(open); };
     new MutationObserver(sync).observe(p, { attributes: true, attributeFilter: ['class'] });
     var field = function (e) { return e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName); };
-    document.addEventListener('focusin', function (e) { if (field(e)) N.typing(true); });
+    document.addEventListener('focusin', function (e) {
+      if (!field(e)) return;
+      if (e.target.tagName === 'INPUT' && e.target.type !== 'file') { e.target.blur(); keyboard(e.target); } else N.typing(true);
+    });
     document.addEventListener('focusout', function (e) { if (field(e)) N.typing(false); });
   };
   return F;

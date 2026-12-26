@@ -12,6 +12,11 @@ if [ ! -f cle/ziotv.jks ]; then
   scp -q $AIR:$D/k.jks cle/ziotv.jks; ssh $AIR "rm $D/k.jks"
 fi
 rsync -a --delete --exclude build --exclude .gradle ./ $AIR:$D/
-ssh $AIR "cd $D && export JAVA_HOME=~/zio-android-tools/jdk/Contents/Home ANDROID_HOME=~/zio-android-tools/sdk && ~/zio-android-tools/gradle-8.14.3/bin/gradle -q assemble$V 2>&1 | grep -v '^Note:'; test -f app/build/outputs/apk/$v/app-$v.apk"
+ssh $AIR "cd $D && export JAVA_HOME=~/zio-android-tools/jdk/Contents/Home ANDROID_HOME=~/zio-android-tools/sdk && ~/zio-android-tools/gradle-8.14.3/bin/gradle -q assemble$V ${CODE:+-Pcode=$CODE} 2>&1 | grep -v '^Note:'; test -f app/build/outputs/apk/$v/app-$v.apk"
 mkdir -p build
-if [ $v = debug ]; then scp -q $AIR:$D/app/build/outputs/apk/debug/app-debug.apk build/test.apk; ls -lh build/test.apk; else scp -q $AIR:$D/app/build/outputs/apk/release/app-release.apk ../tv.apk; ls -lh ../tv.apk; fi
+if [ $v = debug ]; then scp -q $AIR:$D/app/build/outputs/apk/debug/app-debug.apk build/test.apk; ls -lh build/test.apk; else scp -q $AIR:$D/app/build/outputs/apk/release/app-release.apk ../tv.apk; ls -lh ../tv.apk
+  # tv.json annonce la version aux apps déjà installées : il doit toujours partir avec tv.apk.
+  C=$(sed -n "s/.*?: \([0-9]*\)) as int.*/\1/p" app/build.gradle); N=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
+  test -n "$C" -a -n "$N"
+  echo "{\"code\":$C,\"name\":\"$N\",\"sha\":\"$(shasum -a 256 ../tv.apk | cut -d' ' -f1)\"}" > ../tv.json; cat ../tv.json
+fi
