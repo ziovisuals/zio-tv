@@ -197,7 +197,8 @@ var FireTV = (function () {
   };
 
   // ---------- Mise à jour de l'app Android (rare : la page, elle, est toujours la dernière en ligne) ----------
-  var upd = null, busy = false, line = null, canUpdate = typeof N.appCode === 'function' || !!N.appCode;
+  var upd = null, busy = false, line = null, canUpdate = !!N.appCode;
+  F.appVersion = canUpdate ? N.appName() : '1.1';   // la toute première app ne sait pas dire sa version
   function checkUpdate() {
     if (!canUpdate) return;
     var x = new XMLHttpRequest();

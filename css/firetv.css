@@ -1,7 +1,7 @@
 /* Fire TV : la vidéo est lue par Android, derrière la page. */
 html.firetv #video { display: none; }
 html.firetv.playing, html.firetv.playing body, html.firetv.playing #player { background: transparent; }
-html.firetv.playing #ambient, html.firetv.playing #ambient-shade, html.firetv.playing #main, html.firetv.playing #tabbar, html.firetv.playing #detail { visibility: hidden; }
+html.firetv.playing #ambient, html.firetv.playing #ambient-shade, html.firetv.playing #main, html.firetv.playing #tabbar, html.firetv.playing #detail, html.firetv.playing #version { visibility: hidden; }
 #f-sheet { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(0,0,0,.6); }
 #f-sheet > div { width: 46rem; padding: 2.4rem; border-radius: 2.4rem; background: #232327; }
 #f-sheet h4 { font-size: 2.2rem; margin: 0 0 1.6rem; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
