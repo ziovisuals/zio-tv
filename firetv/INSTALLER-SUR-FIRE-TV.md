@@ -15,7 +15,7 @@ Il faut un Fire TV Stick sous **Fire OS 6 ou plus récent** (Paramètres > Ma Fi
    `ziovisuals.github.io/zio-tv/tv.apk`
 
 2. Le fichier (moins de 5 Mo) se télécharge. Choisis **Installer**, puis **Ouvrir**.
-3. Dans Zio TV, va dans **Réglages** et entre ton abonnement. OK sur un champ ouvre le clavier du Fire TV. **Annuler** affiche celui de Zio TV, en secours. L'abonnement reste sur ce Fire TV.
+3. Dans Zio TV, va dans **Réglages** et entre ton abonnement. OK sur un champ ouvre un formulaire avec le clavier du Fire TV ; **Suivant** passe au champ d'après. L'abonnement reste sur ce Fire TV.
 4. De retour sur l'accueil, Zio TV propose **Mises à jour faciles** : choisis **Autoriser**, active **Zio TV**, puis Retour. À faire une seule fois.
 
 Zio TV se trouve ensuite dans **Mes applications**. Pour la mettre sur l'accueil : touche ☰ sur son icône, puis « Déplacer ».

@@ -2,7 +2,7 @@ package fr.ziovisuals.ziotv;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
@@ -25,8 +25,12 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
 import androidx.annotation.OptIn;
 import androidx.core.content.FileProvider;
@@ -280,21 +284,55 @@ public class MainActivity extends Activity {
     }
   };
 
-  // ---------- Clavier du Fire TV ----------
-  // Dans une vraie fenêtre Android : là, il s'ouvre toujours, et l'app Fire TV du téléphone peut y coller un texte.
-  private void askText(String label, String value) {
-    EditText t = new EditText(this);
-    t.setSingleLine(true);
-    t.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-    t.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-    t.setText(value); t.setSelection(t.length());
-    AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle(label).setView(t)
-      .setPositiveButton("Valider", (x, w) -> js("window.FireTV&&FireTV.typed&&FireTV.typed(" + JSONObject.quote(t.getText().toString()) + ")"))
-      .setNegativeButton("Annuler", null).create();
-    t.setOnEditorActionListener((v, id, e) -> { if (id == EditorInfo.IME_ACTION_DONE) { d.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); return true; } return false; });
-    d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-    d.show(); t.requestFocus();
-    t.postDelayed(() -> ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(t, InputMethodManager.SHOW_FORCED), 250);
+  // ---------- Saisie ----------
+  // Un vrai formulaire Android, avec le clavier du Fire TV et rien d'autre : OK sur un champ l'ouvre, « Suivant » passe au champ d'après.
+  // Ne jamais forcer l'affichage du clavier (SHOW_FORCED) : il se bloque au champ suivant.
+  private Dialog form;
+  private void openForm(String title, String json, int first) {
+    if (form != null) return;
+    try {
+      JSONArray fields = new JSONArray(json);
+      float dp = getResources().getDisplayMetrics().density;
+      int pad = (int) (24 * dp), gap = (int) (8 * dp), n = fields.length();
+      LinearLayout box = new LinearLayout(this);
+      box.setOrientation(LinearLayout.VERTICAL); box.setPadding(pad * 2, pad, pad * 2, pad);
+      TextView h = new TextView(this); h.setText(title); h.setTextSize(22); h.setTextColor(Color.WHITE); box.addView(h);
+      EditText[] in = new EditText[n];
+      Dialog d = new Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
+      Runnable send = () -> {
+        JSONArray out = new JSONArray(); for (EditText t : in) out.put(t.getText().toString());
+        d.dismiss(); js("window.FireTV&&FireTV.formed&&FireTV.formed(" + out + ")");
+      };
+      for (int i = 0; i < n; i++) {
+        JSONObject f = fields.getJSONObject(i);
+        TextView l = new TextView(this); l.setText(f.optString("label")); l.setTextSize(14); l.setTextColor(0xB3EBEBF5); l.setPadding(0, gap, 0, 0); box.addView(l);
+        EditText t = in[i] = new EditText(this);
+        t.setId(1000 + i); t.setTextSize(18); t.setHint(f.optString("hint")); t.setHintTextColor(0x55EBEBF5);
+        t.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | (f.optBoolean("url") ? InputType.TYPE_TEXT_VARIATION_URI : InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD));
+        t.setSingleLine(true);
+        t.setImeOptions((i < n - 1 ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE) | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        t.setText(f.optString("value")); t.setSelection(t.length());
+        if (i > 0) in[i - 1].setNextFocusDownId(t.getId());
+        if (i == n - 1 && n == 1) t.setOnEditorActionListener((v, id, e) -> { if (id != EditorInfo.IME_ACTION_DONE) return false; send.run(); return true; });
+        box.addView(t, new LinearLayout.LayoutParams(-1, -2));
+      }
+      Button ok = new Button(this); ok.setText("Valider"); ok.setId(1000 + n); ok.setOnClickListener(v -> send.run());
+      in[n - 1].setNextFocusDownId(ok.getId());
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.topMargin = gap; box.addView(ok, lp);
+      // Dernier champ rempli : le clavier se ferme et « Valider » est sélectionné.
+      if (n > 1) in[n - 1].setOnEditorActionListener((v, id, e) -> {
+        if (id != EditorInfo.IME_ACTION_DONE) return false;
+        ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(v.getWindowToken(), 0); ok.requestFocus(); return true;
+      });
+      ScrollView sc = new ScrollView(this); sc.setBackgroundColor(0xFF161619); sc.addView(box);
+      d.setContentView(sc);
+      d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+      d.setOnDismissListener(x -> { form = null; web.requestFocus(); });
+      form = d; d.show();
+      EditText t0 = in[Math.max(0, Math.min(first, n - 1))];
+      t0.requestFocus();
+      t0.postDelayed(() -> { if (form == d) ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(t0, InputMethodManager.SHOW_IMPLICIT); }, 300);
+    } catch (JSONException ignored) {}
   }
 
   // ---------- Mise à jour de l'app ----------
@@ -396,7 +434,7 @@ public class MainActivity extends Activity {
         if (on) { web.requestFocus(); im.showSoftInput(web, 0); } else im.hideSoftInputFromWindow(web.getWindowToken(), 0);
       });
     }
-    @JavascriptInterface public void ask(String label, String value) { ui.post(() -> askText(label, value)); }
+    @JavascriptInterface public void form(String title, String fields, int first) { ui.post(() -> openForm(title, fields, first)); }
     @JavascriptInterface public int appCode() { return BuildConfig.VERSION_CODE; }
     @JavascriptInterface public String appName() { return BuildConfig.VERSION_NAME; }
     @JavascriptInterface public String updateUrl() { return updateBase(); }
@@ -409,5 +447,5 @@ public class MainActivity extends Activity {
 
   // Touche Accueil ou mise en veille : la lecture s'arrête, la position est gardée par la page.
   @Override protected void onStop() { super.onStop(); leftAt = SystemClock.elapsedRealtime(); if (player != null) player.pause(); js("window.FireTV&&FireTV.background&&FireTV.background()"); }
-  @Override protected void onDestroy() { ui.removeCallbacksAndMessages(null); stopPlayer(); if (web != null) { root.removeView(web); web.destroy(); web = null; } super.onDestroy(); }
+  @Override protected void onDestroy() { if (form != null) form.dismiss(); ui.removeCallbacksAndMessages(null); stopPlayer(); if (web != null) { root.removeView(web); web.destroy(); web = null; } super.onDestroy(); }
 }

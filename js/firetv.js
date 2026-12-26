@@ -123,7 +123,7 @@ var FireTV = (function () {
   }
 
   // ---------- Clavier à l'écran ----------
-  // Celui du Fire TV ne s'ouvre pas toujours quand c'est une page web qui le demande : Zio TV a donc le sien.
+  // Seulement pour les apps 1.1 et 1.2, qui ne savent pas ouvrir correctement celui du Fire TV. Les suivantes : F.edit, plus bas.
   var ROWS = ['1234567890', 'azertyuiop', 'qsdfghjklm', 'wxcvbn.:/-', '_@?=&%+#!*'], ALT = { '_': '$', '@': '~', '?': ',', '=': ';', '&': "'", '%': '"', '+': '(', '#': ')', '!': '[', '*': ']' };
   var kb = null, kr = 1, kc = 0, maj = false;
   function keyboard(el) {
@@ -134,7 +134,7 @@ var FireTV = (function () {
     kb.querySelector('h4').textContent = title;
     var rows = ROWS.map(function (r) { return r.split('').map(function (c) { return { c: c }; }); });
     rows.push([{ t: 'Maj', f: 'maj' }, { t: 'Espace', c: ' ' }, { t: 'http://', c: 'http://' }, { t: '.com', c: '.com' }, { t: 'Effacer', f: 'del' }, { t: 'Tout effacer', f: 'clear' }]
-      .concat(typeof N.ask === 'function' || N.ask ? [{ t: 'Clavier Fire TV', f: 'sys' }] : [], [{ t: 'Valider', f: 'ok' }]));
+      .concat([{ t: 'Valider', f: 'ok' }]));
     kb._rows = rows;
     rows.forEach(function (r) {
       var line = document.createElement('div');
@@ -142,8 +142,6 @@ var FireTV = (function () {
       kb.querySelector('.k').appendChild(line);
     });
     document.body.appendChild(kb); Nav.push(kbKey); paintKb();
-    // Celui d'Amazon d'abord : on peut y coller un texte depuis le téléphone. S'il est annulé, le nôtre est dessous.
-    if (N.ask) N.ask(title, el.value);
   }
   function glyph(k) { return k.t ? k.c || '' : !maj ? k.c : ALT[k.c] || k.c.toUpperCase(); }
   function paintKb() {
@@ -171,14 +169,32 @@ var FireTV = (function () {
       if (k.f === 'maj') maj = !maj;
       else if (k.f === 'del') put(v.slice(0, -1));
       else if (k.f === 'clear') put('');
-      else if (k.f === 'sys') N.ask(kb.querySelector('h4').textContent, v);
       else if (k.f === 'ok') { closeKb(); return true; }
       else put(v + glyph(k));
     }
     paintKb(); return true;
   }
-  // Texte tapé (ou collé depuis l'app Fire TV du téléphone) dans le clavier d'Amazon.
-  F.typed = function (t) { if (kb) { put(t); closeKb(); } };
+  // ---------- Saisie ----------
+  // À partir de l'app 1.3 : formulaire Android avec le clavier du Fire TV. Dans les Réglages, tous les champs d'un coup.
+  // La page ne donne jamais le focus à ses propres champs : elle garderait les touches pour elle.
+  var editing = null;
+  F.edit = function (el) {
+    if (!N.form) return keyboard(el);
+    var panel = el.closest('.settings-panel'), els = panel ? Array.prototype.filter.call(panel.querySelectorAll('.field input'), function (i) { return i.type !== 'file'; }) : [el];
+    editing = els.map(function (i) { return { el: i, was: i.value }; });
+    N.form(panel ? 'Ma source' : 'Recherche', JSON.stringify(els.map(function (i) {
+      var l = i.closest('.field'); l = l && l.querySelector('label');
+      return { label: l ? l.textContent : '', hint: i.placeholder, value: i.value, url: i.type === 'url' };
+    })), els.indexOf(el));
+  };
+  F.formed = function (vals) {
+    var list = editing || [], last = null; editing = null;
+    // Seulement ce qui a changé : coller le lien complet remplit les autres champs, il ne faut pas les vider ensuite.
+    list.forEach(function (f, i) { if (vals[i] !== f.was) { f.el.value = vals[i].trim(); f.el.dispatchEvent(new Event('input')); last = f.el; } });
+    if (last && list.length > 1 && document.body.contains(last)) {
+      var b = last.closest('.settings-panel').querySelectorAll('.btn'); if (b.length) Nav.focus(b[b.length - 1]);
+    }
+  };
 
   // ---------- Mise à jour de l'app Android (rare : la page, elle, est toujours la dernière en ligne) ----------
   var upd = null, busy = false, line = null, canUpdate = typeof N.appCode === 'function' || !!N.appCode;
@@ -240,7 +256,7 @@ var FireTV = (function () {
     var field = function (e) { return e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName); };
     document.addEventListener('focusin', function (e) {
       if (!field(e)) return;
-      if (e.target.tagName === 'INPUT' && e.target.type !== 'file') { e.target.blur(); keyboard(e.target); } else N.typing(true);
+      if (e.target.tagName === 'INPUT' && e.target.type !== 'file') { e.target.blur(); F.edit(e.target); } else N.typing(true);
     });
     document.addEventListener('focusout', function (e) { if (field(e)) N.typing(false); });
   };

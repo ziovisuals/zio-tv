@@ -55,6 +55,7 @@ var Nav = (function () {
     if (a === 'up' || a === 'down' || a === 'left' || a === 'right') return N.move(a);
     if (a === 'ok' && N.current) {
       var el = N.current;
+      if (el.tagName === 'INPUT' && el.type !== 'file' && window.FireTV && FireTV.edit) return FireTV.edit(el);
       if (el.tagName === 'INPUT' || el.tagName === 'SELECT') { el.focus(); return; }
       el.click();
       return;
