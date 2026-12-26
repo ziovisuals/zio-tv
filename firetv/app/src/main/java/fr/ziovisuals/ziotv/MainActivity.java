@@ -137,7 +137,10 @@ public class MainActivity extends Activity {
       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !r.getUrl().toString().startsWith("file:///android_asset/www/"); }
       // Mémoire pleine : Android peut tuer la page. On la rouvre au lieu de planter.
       @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
-        stopPlayer(); root.removeView(v); v.destroy(); typing = false; openWeb(); return true;
+        stopPlayer(); root.removeView(v); v.destroy(); typing = false; web = null;
+        // En arrière-plan, la rouvrir tout de suite reprendrait la mémoire qu'Android vient de récupérer : il fermerait alors l'app entière.
+        if (away) reopen = true; else openWeb();
+        return true;
       }
     });
     root.addView(web, full());
@@ -198,6 +201,7 @@ public class MainActivity extends Activity {
     return true;
   }
   private void key(String a) {
+    if (web == null) return;
     web.evaluateJavascript("window.FireTV&&FireTV.key?(FireTV.key('" + a + "'),1):0", r -> { if (a.equals("back") && !"1".equals(r)) finish(); });
   }
 
@@ -287,6 +291,7 @@ public class MainActivity extends Activity {
   // ---------- Saisie ----------
   // Un vrai formulaire Android, avec le clavier du Fire TV et rien d'autre : OK sur un champ l'ouvre, « Suivant » passe au champ d'après.
   // Ne jamais forcer l'affichage du clavier (SHOW_FORCED) : il se bloque au champ suivant.
+  private boolean away, reopen;      // app hors de l'écran ; page à rouvrir au retour
   private Dialog form;
   private void openForm(String title, String json, int first) {
     if (form != null) return;
@@ -327,7 +332,7 @@ public class MainActivity extends Activity {
       ScrollView sc = new ScrollView(this); sc.setBackgroundColor(0xFF161619); sc.addView(box);
       d.setContentView(sc);
       d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-      d.setOnDismissListener(x -> { form = null; web.requestFocus(); });
+      d.setOnDismissListener(x -> { form = null; if (web != null) web.requestFocus(); });
       form = d; d.show();
       EditText t0 = in[Math.max(0, Math.min(first, n - 1))];
       t0.requestFocus();
@@ -397,8 +402,13 @@ public class MainActivity extends Activity {
   }
   // L'app reste souvent ouverte des jours en arrière-plan : au retour, on recharge la page pour prendre la dernière version en ligne.
   @Override protected void onStart() {
-    super.onStart();
-    if (leftAt > 0 && web != null && !waitPerm && SystemClock.elapsedRealtime() - leftAt > (debug ? 20000 : 2 * 3600000L)) { typing = false; web.loadUrl("file:///android_asset/www/index.html"); }
+    super.onStart(); away = false;
+    if (reopen || web == null) { reopen = false; leftAt = 0; openWeb(); return; }
+    if (leftAt > 0 && web != null && !waitPerm && SystemClock.elapsedRealtime() - leftAt > (debug ? 20000 : 2 * 3600000L)) {
+      // La page vérifie elle-même s'il y a plus récent ; une page trop ancienne pour savoir le faire est rechargée.
+      typing = false;
+      web.evaluateJavascript("window.FireTV&&FireTV.foreground?(FireTV.foreground(),1):0", r -> { if (!"1".equals(r) && web != null) web.loadUrl("file:///android_asset/www/index.html"); });
+    }
     leftAt = 0;
   }
 
@@ -431,6 +441,7 @@ public class MainActivity extends Activity {
       typing = on;
       ui.post(() -> {
         InputMethodManager im = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (web == null) return;
         if (on) { web.requestFocus(); im.showSoftInput(web, 0); } else im.hideSoftInputFromWindow(web.getWindowToken(), 0);
       });
     }
@@ -441,11 +452,11 @@ public class MainActivity extends Activity {
     @JavascriptInterface public boolean canInstall() { return mayInstall(); }
     @JavascriptInterface public void askInstall() { ui.post(MainActivity.this::askInstallRight); }
     @JavascriptInterface public void update(String sha) { if (sha != null && sha.matches("[0-9a-f]{64}")) fetchUpdate(sha); }
-    @JavascriptInterface public void exit() { ui.post(MainActivity.this::finish); }
+    @JavascriptInterface public void exit() { ui.post(() -> { if (!moveTaskToBack(true)) finish(); }); }      // quitter sans fermer : la réouverture est immédiate
   }
   private boolean wasPaused() { return player.getPlaybackState() == Player.STATE_READY && !player.getPlayWhenReady() && player.getCurrentPosition() > 0; }
 
   // Touche Accueil ou mise en veille : la lecture s'arrête, la position est gardée par la page.
-  @Override protected void onStop() { super.onStop(); leftAt = SystemClock.elapsedRealtime(); if (player != null) player.pause(); js("window.FireTV&&FireTV.background&&FireTV.background()"); }
+  @Override protected void onStop() { super.onStop(); away = true; leftAt = SystemClock.elapsedRealtime(); if (player != null) player.pause(); js("window.FireTV&&FireTV.background&&FireTV.background()"); }
   @Override protected void onDestroy() { if (form != null) form.dismiss(); ui.removeCallbacksAndMessages(null); stopPlayer(); if (web != null) { root.removeView(web); web.destroy(); web = null; } super.onDestroy(); }
 }

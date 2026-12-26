@@ -193,8 +193,18 @@ var Sources = (function () {
     return min >= 60 ? Math.floor(min / 60) + ' h ' + ('0' + min % 60).slice(-2) : min + ' min';
   };
   // « FR - Englouti (2026) (DE) » -> « Englouti » (l'année et la langue restent dans le nom d'origine pour la recherche).
+  // « FR - », « 4K-FR - », « [FR] », « FR| », « EN: » ; surtout pas « Spider-Man », « Avatar: … » ni « 1917 ».
+  var PREFIX = /^\s*(\[[^\]]{1,8}\]\s*[-|:]?|[A-Za-z0-9+]{2,6}\s*\||(?=[A-Z0-9+-]*[A-Z])[A-Z0-9+]{2,6}(-[A-Z0-9+]{2,6})?\s+-\s|[A-Z]{2}-|[A-Z0-9]{2,3}\s*:\s)\s*/;
+  // Ce qui distingue deux versions d'un même titre : langue et qualité écrites dans le nom, puis la catégorie.
+  S.version = function (it) {
+    var n = String(it.name || ''), p = PREFIX.exec(n), tags = p ? [p[1].replace(/[\[\]|:]/g, '').replace(/\s*-\s*$/, '').trim()] : [];
+    (n.match(/[(\[][A-Za-z0-9+ -]{2,12}[)\]]/g) || []).forEach(function (t) { t = t.slice(1, -1).trim(); if (!/^(19|20)\d{2}$/.test(t) && tags.indexOf(t) < 0) tags.push(t); });
+    // « FR » puis « FR| SÉRIES » : la catégorie le dit déjà.
+    if (it.group) { tags = tags.filter(function (t) { return it.group.toUpperCase().indexOf(t.toUpperCase()) !== 0; }); tags.push(it.group); }
+    return tags.filter(Boolean).join(' · ');
+  };
   S.title = function (name) {
-    var t = String(name || '').replace(/^\s*(\[[^\]]{1,8}\]\s*[-|:]?|[A-Za-z0-9+]{2,6}\s*[-|:])\s*/, '');
+    var t = String(name || '').replace(PREFIX, '');
     t = t.replace(/(\s*\((19|20)\d{2}\))?(\s*\([A-Z]{2,4}\))*\s*$/, '');
     return t.trim() || String(name || '');
   };
@@ -262,7 +272,13 @@ var Sources = (function () {
     };
     var p = Store.cacheGet(ck).then(function (c) {
       if (c && c.lib && Date.now() - c.t < TTL) return c.lib.filter(function (x) { return !S.isHeader(x); });
-      return fetchIt().catch(function (e) { if (c && c.lib) return c.lib; throw e; });
+      if (!c || !c.lib) return fetchIt();
+      // Contenu gardé mais ancien : on laisse 2,5 s au serveur, puis on l'affiche. La réponse, si elle vient, servira la fois suivante.
+      var old = c.lib.filter(function (x) { return !S.isHeader(x); });
+      return new Promise(function (res) {
+        var t = setTimeout(function () { res(old); }, 2500);
+        fetchIt().then(function (items) { clearTimeout(t); if (catMem[mk]) catMem[mk] = { t: Date.now(), p: Promise.resolve(items) }; res(items); }, function () { clearTimeout(t); res(old); });
+      });
     });
     catMem[mk] = { t: Date.now(), p: p };
     p.catch(function () { delete catMem[mk]; });
@@ -307,30 +323,50 @@ var Sources = (function () {
   function hasFull(k) { var f = fullMem[k]; return !!f && f.lib === S.lib && !!f.list && Date.now() - f.t < TTL; }
   function walked(k) { var w = walk[k]; return !!w && w.lib === S.lib && w.end && Date.now() - w.end < TTL; }
   function failed(k) { var f = fullFail[k]; return !!f && f.lib === S.lib && Date.now() - f.t < 600000; }
-  S.searchReady = function () { return !S.lib.lazy || KINDS.every(function (k) { return hasFull(k) || walked(k); }); };
+  // Certains serveurs coupent la liste entière, ou la renvoient vide. Catégories absentes de cette liste : à demander une par une.
+  function holes(k, names) {
+    var has = {}, miss; fullMem[k].list.forEach(function (x) { has[x.group] = 1; });
+    miss = names.filter(function (n) { return !has[n]; });
+    return miss.length > Math.max(3, names.length / 10) ? names : miss;       // beaucoup d'absentes : liste coupée, on vérifie tout
+  }
+  // Liste où chercher : la liste entière, plus ce que les catégories ont donné en plus.
+  var pools = {};
+  function pool(k) {
+    var L = S.lib, own = L[k]; if (!L.lazy || !hasFull(k)) return own;
+    var full = fullMem[k].list, p = pools[k];
+    if (!p || p.full !== full) { p = pools[k] = { full: full, list: full.slice(), seen: {}, at: 0 }; full.forEach(function (x) { p.seen[x.key] = 1; }); }
+    for (; p.at < own.length; p.at++) if (!p.seen[own[p.at].key]) { p.seen[own[p.at].key] = 1; p.list.push(own[p.at]); }
+    return p.list;
+  }
+  S.searchReady = function () { return !S.lib.lazy || KINDS.every(walked); };
   // Des catégories n'ont pas répondu : la recherche est incomplète.
-  S.searchHoles = function () { return !!S.lib.lazy && KINDS.some(function (k) { return !hasFull(k) && walked(k) && walk[k].bad; }); };
+  S.searchHoles = function () { return !!S.lib.lazy && KINDS.some(function (k) { return walked(k) && walk[k].bad; }); };
   S.searchProgress = function () {
     var n = 0, all = 0;
-    KINDS.forEach(function (k) { var w = walk[k]; if (!hasFull(k) && w && w.lib === S.lib) { n += w.n; all += w.all; } });
+    KINDS.forEach(function (k) { var w = walk[k]; if (w && w.lib === S.lib && !w.end) { n += w.n; all += w.all; } });
     return all ? n + ' / ' + all + ' catégories' : '';
   };
+  // App en arrière-plan : on rend la mémoire de la recherche, sinon Android ferme l'app. `trims` : à refaire si on cherche de nouveau.
+  S.trims = 0;
+  S.trim = function () { fullMem = {}; pools = {}; plains = {}; walk = {}; sweepTk = null; S.trims++; };
   S.sweep = function (o) {
     var L = S.lib, tk = sweepTk = {};
     if (!L.lazy) return;
     var ok = function () { return tk === sweepTk && S.lib === L && o.alive(); };
     KINDS.forEach(function (k) {
-      if (hasFull(k) || walked(k)) return;
-      var started = false, start = function () { if (!started) { started = true; browse(); } };
+      if (walked(k)) return;
+      var started = false, start = function () { if (!started) { started = true; browse(o.groups(k)); } };
       if (failed(k)) return start();
       setTimeout(start, 4000);
-      S.full(k).then(function (l) { if (fullMem[k] && fullMem[k].lib === L) fullMem[k].list = l; if (ok()) o.step(); }, function () { fullFail[k] = { lib: L, t: Date.now() }; start(); });
-      function browse() {
-        if (!ok() || hasFull(k)) return;
-        var names = o.groups(k), w = walk[k] = { lib: L, n: 0, all: names.length, bad: 0, end: 0 };
+      S.full(k).then(function (l) { if (fullMem[k] && fullMem[k].lib === L) fullMem[k].list = l; if (!ok()) return; o.step(); if (!started) { started = true; browse(holes(k, o.groups(k))); } }, function () { fullFail[k] = { lib: L, t: Date.now() }; start(); });
+      function browse(names) {
+        if (!ok()) return;
+        var w = walk[k] = { lib: L, n: 0, all: names.length, bad: 0, end: 0 };
         (function next() {
-          var a = ok(); if (!a || hasFull(k)) return;
+          var a = ok(); if (!a || walk[k] !== w) return;
           if (a === 'pause') return setTimeout(next, 3000);
+          // La liste entière est arrivée pendant le parcours : ne restent que les catégories qui y manquent.
+          if (hasFull(k) && !w.cut) { w.cut = true; var h = holes(k, names); if (h !== names) { names = h.filter(function (n) { return names.indexOf(n) >= w.n; }); w.n = 0; w.all = names.length; } }
           if (w.n >= names.length) { w.end = Date.now(); return o.step(); }
           S.group(k, names[w.n]).catch(function () { w.bad++; }).then(function () { w.n++; if (ok()) o.step(); setTimeout(next, 30); });
         })();
@@ -493,12 +529,12 @@ var Sources = (function () {
     var has = function (n) { return words.every(function (w) { return n.indexOf(w.length < 3 ? ' ' + w : w) >= 0; }); };
     // Les titres qui commencent par la recherche d'abord (« FR - » et autres préfixes ignorés), puis ceux qui la contiennent telle quelle.
     function f(kind) {
-      var list = hasFull(kind) && S.lib.lazy ? fullMem[kind].list : S.lib[kind], t = plainsOf(kind, list), first = [], exact = [], other = [];
-      for (var i = 0; i < list.length && first.length < 60; i++) {
+      var list = pool(kind), t = plainsOf(kind, list), first = [], exact = [], other = [];
+      for (var i = 0; i < list.length && first.length < 120; i++) {
         if (!has(t[i]) || (keep && !keep(kind, list[i]))) continue;
         (t[i].indexOf(p) === 0 || plain(S.title(list[i].name)).indexOf(p) === 0 || plain(S.shortGroup(list[i].name)).indexOf(p) === 0 ? first : t[i].indexOf(p) >= 0 ? exact : other).push(list[i]);
       }
-      return first.concat(exact, other).slice(0, 60);
+      return first.concat(exact, other).slice(0, 120);
     }
     return { live: f('live'), movies: f('movies'), series: f('series') };
   };

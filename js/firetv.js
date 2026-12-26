@@ -86,7 +86,16 @@ var FireTV = (function () {
     Nav.press(a);
   };
   // Touche Accueil de la télécommande : on arrête la lecture (la position est gardée).
-  F.background = function () { if (window.Player && Player.isOpen()) Player.close(); };
+  F.background = function () { if (window.Player && Player.isOpen()) Player.close(); App.remember(); Sources.trim(); };
+  // Retour après plus de 2 h (app 1.4) : la page ne se recharge que si une version plus récente est en ligne.
+  F.foreground = function () {
+    var s = document.querySelector('script[src*="js/app.js"]');
+    if (!s || window.ZIOTV_ORIGIN !== 'en ligne') return location.reload();
+    var x = new XMLHttpRequest(); x.timeout = 8000;
+    x.onload = function () { var m = /var VERSION = '([^']+)'/.exec(x.responseText); if (m && m[1] !== App.version) location.reload(); else App.refresh(); };
+    x.onerror = x.ontimeout = function () { App.refresh(); };
+    x.open('GET', s.src.split('?')[0] + '?t=' + Date.now()); x.send();
+  };
   F.exit = function () { N.exit(); };
 
   // ---------- Menu d'actions (remplace les boutons de couleur, absents de la télécommande) ----------

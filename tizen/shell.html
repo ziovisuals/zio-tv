@@ -56,8 +56,10 @@
         }
         var s = document.createElement('script');
         s.src = scripts[i] + (/^https?:\/\/cdn\./i.test(scripts[i]) ? '' : bust);
-        s.onload = function () { next(i + 1); };
-        s.onerror = function () { if (origin === 'en ligne') local('script ' + scripts[i]); else next(i + 1); };
+        // Un fichier en ligne qui n'arrive pas ne bloque plus le démarrage : au bout de 8 s, copie intégrée.
+        var over = false, net = origin === 'en ligne', t = net && setTimeout(function () { if (!over) { over = true; local('délai ' + scripts[i]); } }, 8000);
+        s.onload = function () { if (over) return; over = true; clearTimeout(t); next(i + 1); };
+        s.onerror = function () { if (over) return; over = true; clearTimeout(t); if (net) local('script ' + scripts[i]); else next(i + 1); };
         document.head.appendChild(s);
       })(0);
     }

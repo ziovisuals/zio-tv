@@ -8,7 +8,7 @@ if (fichierCle.exists()) fichierCle.withInputStream { cle.load(it) }
 android {
   namespace 'fr.ziovisuals.ziotv'
   compileSdk 35
-  defaultConfig { applicationId 'fr.ziovisuals.ziotv'; minSdk 23; targetSdk 34; versionCode ((findProperty('code') ?: 4) as int); versionName '1.3' }   // à augmenter dès que la partie Android change : c'est ce qui déclenche la mise à jour chez tout le monde
+  defaultConfig { applicationId 'fr.ziovisuals.ziotv'; minSdk 23; targetSdk 34; versionCode ((findProperty('code') ?: 5) as int); versionName '1.4' }   // à augmenter dès que la partie Android change : c'est ce qui déclenche la mise à jour chez tout le monde
   buildFeatures { buildConfig true }
   signingConfigs { zio { if (fichierCle.exists()) { storeFile rootProject.file('cle/ziotv.jks'); storePassword cle.pass; keyAlias 'ziotv'; keyPassword cle.pass } } }
   buildTypes { release { minifyEnabled true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'; signingConfig signingConfigs.zio } }

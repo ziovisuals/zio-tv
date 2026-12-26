@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.22.1';
+  var VERSION = '1.23.0';
   // Nom de la touche « favori » : la télécommande du Fire TV n'a pas de bouton rouge.
   var fire = !!(window.FireTV && FireTV.on), FAV = fire ? 'OK maintenu' : 'bouton rouge (ou F)';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
@@ -11,6 +11,7 @@ var App = (function () {
 
   // ---------- Démarrage ----------
   // Mode léger : sans flou ni grosses animations. Automatique sur TV (processeur bien plus lent qu'un ordi).
+  A.version = VERSION;
   A.isTV = !!window.ZIOTV_SHELL || /Tizen|Web0S|SMART-TV/i.test(navigator.userAgent);
   A.applyFx = function () {
     var fx = Store.prefs().fx || 'auto', lite = fx === 'lite' || (fx === 'auto' && A.isTV);
@@ -25,6 +26,7 @@ var App = (function () {
     // Version en bas à droite : on sait d'un coup d'œil (ou sur une photo) ce qui tourne sur la télé.
     var ver = UI.el('div', '', 'v' + VERSION + (fire ? ' · app ' + FireTV.appVersion : '')); ver.id = 'version'; document.body.appendChild(ver);
     Nav.init(); Player.init();
+    var wait = function () { return true; }; Nav.push(wait);      // rien à commander derrière le logo : un Retour y fermait l'app
     Nav.onFocus = onFocus; Nav.onBack = onBack; Nav.onAction = onAction;
     // Au retour d'une chaîne, la sélection revient sur la dernière regardée, même après avoir zappé.
     Player.onClose = function (it) {
@@ -40,18 +42,30 @@ var App = (function () {
     var introDone = new Promise(function (r) { setTimeout(r, 2300); });
     Sources.detectProxy().then(function () { return loadSource(Store.source(), splashStatus); })
       .then(function () {
-        A.go('home');
+        if (!comeBack()) A.go('home');
         var pr = Store.prefs(), last = pr.autoplay && (Sources.lib.live.find(function (c) { return c.key === pr.lastChannel; }) ||
           (Store.history().find(function (h) { return h.item.key === pr.lastChannel; }) || {}).item);
         if (last) Sources.group('live', last.group).then(function (l) { Player.open(last, l.length ? l : [last]); }, function () { Player.open(last, [last]); });
-        return A.pending;
+        // Le logo n'attend jamais longtemps le serveur : l'accueil se remplit ensuite tout seul.
+        return Promise.race([A.pending, new Promise(function (r) { setTimeout(r, 4500); })]);
       }, function (e) { A.go('settings'); setStatus(e.message + (e.retry ? RETRY_MSG : ''), 'err'); if (e.retry) retryBoot(Store.source()); })
       .then(function () {
         var src = Store.source(), acc = src && src.type === 'xtream' && Store.get('account', null), left = Sources.daysLeft(acc);
         if (left !== null && left <= 7) setTimeout(function () { UI.toast(left < 0 ? 'Ton abonnement a expiré' : left === 0 ? 'Ton abonnement expire aujourd’hui' : 'Ton abonnement expire dans ' + left + ' jour' + (left > 1 ? 's' : '')); }, 1200);
       })
       .then(function () { return introDone; })
-      .then(function () { setTimeout(preload, 3000); $('splash').classList.add('gone'); setTimeout(function () { Nav.focus(Nav.all().filter(function (el) { return !el.closest('#tabbar, #m-head'); })[0] || Nav.all()[0]); }, 50); });
+      .then(function () { setTimeout(preload, 3000); $('splash').classList.add('gone'); Nav.pop(wait); setTimeout(function () { if (!Player.isOpen()) Nav.focus(main.querySelector('.group.active') || Nav.home()); }, 50); });
+  };
+  // Fire TV : Android a fermé l'app pour récupérer de la mémoire. Relancée dans la demi-heure, elle rouvre la même page.
+  A.remember = function () { if (fire && $('splash').classList.contains('gone')) Store.set('where', { tab: A.tab, sel: A.sel, t: Date.now() }); };
+  function comeBack() {
+    var w = fire && Store.get('where', null); if (!w || Date.now() - w.t > 1800000 || ['live', 'movies', 'series', 'guide', 'sport', 'mylist'].indexOf(w.tab) < 0) return false;
+    A.sel = Object.assign(A.sel, w.sel); A.go(w.tab, true); return true;
+  }
+  // Retour dans l'app après un long moment : on reprend les données sans repasser par le logo.
+  A.refresh = function () {
+    if (Player.isOpen() || !$('detail').classList.contains('hidden') || A.tab === 'settings' || A.tab === 'search') return;
+    loadSource(Store.source(), function () {}).then(function () { A.render(true); preload(); }, function () {});
   };
   // Serveur en panne au démarrage : les identifiants sont bons, on réessaie seul tant que rien n'est touché.
   var RETRY_MSG = ' Tes identifiants sont gardés, nouvel essai automatique toutes les 15 s.';
@@ -97,7 +111,7 @@ var App = (function () {
   A.go = function (tab, focusContent) {
     A.tab = tab;
     document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('active', t.dataset.tab === tab); });
-    A.render();
+    A.render(); A.remember();
     if (focusContent) { var first = main.querySelector('.group.active') || Nav.all().filter(function (el) { return main.contains(el); })[0]; if (first) Nav.focus(first); }
   };
 
@@ -751,7 +765,7 @@ var App = (function () {
     box.appendChild(input); main.appendChild(UI.el('div', '', '')).style.height = '1rem'; main.appendChild(box);
     var res = UI.el('div'); main.appendChild(res);
     var note = UI.el('div', 'more'); main.appendChild(note);
-    var t, late, shownSig = null, sweptLib = null, sweptAt = 0, here = function () { return document.body.contains(res); };
+    var t, late, shownSig = null, sweptLib = null, sweptAt = 0, sweptN = 0, here = function () { return document.body.contains(res); };
     // Résultats tout de suite avec ce qui est déjà chargé ; le reste du catalogue s'ajoute au fur et à mesure.
     function run() {
       clearTimeout(late); late = 0;
@@ -763,15 +777,17 @@ var App = (function () {
         // La liste se complète pendant qu'on s'y promène : on reste sur la même vignette.
         var cur = Nav.current && res.contains(Nav.current) ? Nav.current.getAttribute('data-key') : null;
         res.innerHTML = '';
-        if (r.live.length) res.appendChild(UI.row('Chaînes', r.live, 'square', open(r.live)));
-        if (r.movies.length) res.appendChild(UI.row('Films', r.movies, 'poster', open()));
-        if (r.series.length) res.appendChild(UI.row('Séries', r.series, 'poster', open()));
+        // Toutes les versions, avec leur langue et leur catégorie : le titre seul ne les distingue pas.
+        var o = function (l) { return { max: 120, count: l.length > 1 ? l.length : 0, sub: Sources.version }; };
+        if (r.live.length) res.appendChild(UI.row('Chaînes', r.live, 'square', open(r.live), o(r.live)));
+        if (r.movies.length) res.appendChild(UI.row('Films', r.movies, 'poster', open(), o(r.movies)));
+        if (r.series.length) res.appendChild(UI.row('Séries', r.series, 'poster', open(), o(r.series)));
         if (cur) { var again = res.querySelector('[data-key="' + CSS.escape(cur) + '"]'); if ($('detail').classList.contains('hidden')) Nav.focus(again || input, { noScroll: !!again }); else if (again) Nav.current = again; }
       }
       var none = !r.live.length && !r.movies.length && !r.series.length, ready = Sources.searchReady(), pr = Sources.searchProgress();
       note.textContent = !long ? '' : !ready ? (none ? 'Rien pour l’instant, la recherche continue…' : 'La recherche continue dans le reste du catalogue…') + (pr ? ' ' + pr : '')
         : (none ? 'Aucun résultat pour « ' + searchQ + ' ».' : '') + (Sources.searchHoles() ? ' Une partie du catalogue ne répond pas : la recherche est peut-être incomplète.' : '');
-      if (long && !ready && (sweptLib !== Sources.lib || Date.now() - sweptAt > 3600000)) { sweptLib = Sources.lib; sweptAt = Date.now(); Sources.sweep({ groups: searchGroups, alive: function () { return here() && (Player.isOpen() ? 'pause' : true); }, step: soon }); }
+      if (long && !ready && (sweptLib !== Sources.lib || sweptN !== Sources.trims || Date.now() - sweptAt > 3600000)) { sweptLib = Sources.lib; sweptN = Sources.trims; sweptAt = Date.now(); Sources.sweep({ groups: searchGroups, alive: function () { return here() && (Player.isOpen() ? 'pause' : true); }, step: soon }); }
     }
     function soon() { if (!late) late = setTimeout(function () { late = 0; if (here()) run(); }, 700); }
     // La langue choisie d'abord, les catégories masquées jamais.
