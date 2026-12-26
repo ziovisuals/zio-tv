@@ -91,6 +91,7 @@ var Player = (function () {
   P.close = function () {
     saveProgress();
     session++; retrying = false; calm();
+    clearTimeout(numTimer); numBuf = ''; clearTimeout(seekTimer); seekAcc = 0;   // rien ne doit repartir une fois le lecteur fermé
     queue(destroy);
     $('player').classList.add('hidden');
     $('p-debug').classList.add('hidden');
@@ -104,6 +105,7 @@ var Player = (function () {
   function load(it) {
     nextDismissed = false; $('p-next').classList.add('hidden');
     calm(); hadPlayed = false; keepPos = 0; revives = 0;
+    it = Sources.current(it); clearTimeout(seekTimer); seekAcc = 0;
     item = it; cand = 0; tries = 0; recovered = false; userPaused = false; native = false;
     var w = WIN[it.key]; if (w && w.c < (it.urls || []).length) { cand = w.c; native = !!w.n; }
     if (it.type === 'live') Store.setPref('lastChannel', it.key);

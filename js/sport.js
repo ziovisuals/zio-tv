@@ -76,15 +76,15 @@ var Sport = (function () {
   var idx = null;
   // Catégories sport de l'abonnement (chargées une fois), pour ne pas tout télécharger.
   S.index = function () {
-    if (idx && idx.lib === Sources.lib) return idx.p;
-    var L = Sources.lib, p;
+    if (idx && idx.lib === Sources.lib && Date.now() < idx.until) return idx.p;
+    var L = Sources.lib, p, me = idx = { lib: L, until: Infinity };
     if (!L.lazy) p = Promise.resolve(L.live);
     else {
       var re = /sport|bein|canal|dazn|foot|ligue|equipe|eurosport|rmc|prime|disney|apple|match|tnt|amazon|eleven|premier|liga|serie a|bundes|champions/i;
       var gs = L.liveGroups.filter(function (g) { return re.test(g.name); });
       var fr = gs.filter(function (g) { return Sources.langOf(g.name) === 'FR'; });
       gs = (fr.length ? fr : gs).slice(0, 30);
-      p = Promise.all(gs.map(function (g) { return Sources.group('live', g.name).catch(function () { return []; }); }))
+      p = Promise.all(gs.map(function (g) { return Sources.group('live', g.name).catch(function () { me.until = Date.now() + 30000; return []; }); }))   // catégorie en panne : on redemande 30 s plus tard
         .then(function (r) { return [].concat.apply([], r); });
     }
     p = p.then(function (live) {
@@ -92,7 +92,7 @@ var Sport = (function () {
       live.forEach(function (c) { var k = norm(c.name); if (k) (by[k] = by[k] || []).push(c); });
       return by;
     });
-    idx = { lib: L, p: p };
+    me.p = p;
     return p;
   };
   // Meilleure chaîne de l'abonnement pour un nom de footao (null si absente).

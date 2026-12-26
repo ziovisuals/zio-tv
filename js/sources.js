@@ -55,7 +55,7 @@ var Sources = (function () {
     return '';
   }
   S.parseM3U = function (text) {
-    var lib = emptyLib(), lines = text.split(/\r?\n/), cur = null, n = 0, seriesMap = {};
+    var lib = emptyLib(), lines = text.split(/\r?\n/), cur = null, seriesMap = {}, epSeen = {};
     for (var i = 0; i < lines.length; i++) {
       var l = lines[i].trim();
       if (!l) continue;
@@ -68,7 +68,6 @@ var Sources = (function () {
       }
       if (l[0] === '#') continue;
       if (!cur) cur = { _name: l.split('/').pop() };
-      n++;
       var name = cur._name || cur['tvg-name'] || 'Sans nom', group = cur['group-title'] || 'Autres', logo = cur['tvg-logo'] || '';
       var path = l.split('?')[0], kind = (cur['tvg-type'] || cur['type'] || '').toLowerCase();
       var hd = (cur['http-user-agent'] || cur['http-referrer'] || cur['http-referer']) ? { ua: cur['http-user-agent'] || '', ref: cur['http-referrer'] || cur['http-referer'] || '' } : null;
@@ -78,8 +77,10 @@ var Sources = (function () {
         var s = seriesMap[base];
         if (!s) { s = seriesMap[base] = { key: 's:m3u:' + base, type: 'series', name: base, poster: logo, group: group, episodesLocal: {} }; lib.series.push(s); }
         var season = sm ? String(+sm[1]) : '1';
+        // Clé tirée du titre, pas de la position : la reprise survit à une mise à jour de la playlist.
+        var ek = 'e:m3u:' + base + ':' + (sm ? 'S' + +sm[1] + 'E' + +sm[2] : name); if (epSeen[ek]) ek += ':' + (++epSeen[ek]); else epSeen[ek] = 1;
         (s.episodesLocal[season] = s.episodesLocal[season] || []).push({
-          key: 'e:m3u:' + n, type: 'episode', name: name, seriesName: base, seriesKey: 's:m3u:' + base, season: season, poster: logo, urls: [l], headers: hd, num: sm ? +sm[2] : s.episodesLocal[season].length + 1
+          key: ek, type: 'episode', name: name, seriesName: base, seriesKey: 's:m3u:' + base, season: season, poster: logo, urls: [l], headers: hd, num: sm ? +sm[2] : s.episodesLocal[season].length + 1
         });
       } else if (kind === 'movie' || kind === 'vod' || (!kind && (/\/movie\//i.test(path) || /\.(mp4|mkv|avi|mov)$/i.test(path)))) {
         lib.movies.push({ key: 'm:m3u:' + name, type: 'movie', name: name, poster: logo, group: group, urls: [l], headers: hd,
@@ -156,8 +157,8 @@ var Sources = (function () {
     if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
     return s;
   }
-  function xtApi(action, extra, ms) {
-    var x = S.xt, u = x.base + '/player_api.php?username=' + encodeURIComponent(x.user) + '&password=' + encodeURIComponent(x.pass);
+  function xtApi(action, extra, ms, acc) {
+    var x = acc || S.xt, u = x.base + '/player_api.php?username=' + encodeURIComponent(x.user) + '&password=' + encodeURIComponent(x.pass);
     if (action) u += '&action=' + action;
     if (extra) Object.keys(extra).forEach(function (k) { u += '&' + k + '=' + encodeURIComponent(extra[k]); });
     return getJSON(u, ms);
@@ -224,14 +225,13 @@ var Sources = (function () {
   // Xtream : au démarrage, seulement les catégories (léger). Le contenu d'une catégorie est
   // demandé au serveur quand on l'ouvre, puis gardé 1 h : le catalogue reste à jour sans tout charger.
   function loadXtream(src, progress) {
-    S.xt = { base: xtBase(src.server), user: src.user, pass: src.pass };
+    var x = { base: xtBase(src.server), user: src.user, pass: src.pass };
     progress('Connexion au serveur…');
-    return xtApi('', null, 20000).then(function (info) {
+    return xtApi('', null, 20000, x).then(function (info) {
       if (!info || !info.user_info || String(info.user_info.auth) !== '1') throw new Error('Identifiants refusés par le serveur');
-      S.xt.info = info.user_info;
-      Store.set('account', S.account(info.user_info));
+      x.info = info.user_info;
       progress('Chargement des catégories…');
-      return Promise.all([xtApi(CATS.live), xtApi(CATS.movies).catch(function () { return []; }), xtApi(CATS.series).catch(function () { return []; })]);
+      return Promise.all([xtApi(CATS.live, null, 0, x), xtApi(CATS.movies, null, 0, x).catch(function () { return []; }), xtApi(CATS.series, null, 0, x).catch(function () { return []; })]);
     }).then(function (r) {
       var lib = emptyLib(); lib.lazy = true;
       ['live', 'movies', 'series'].forEach(function (k, i) {
@@ -239,7 +239,7 @@ var Sources = (function () {
       });
       if (!lib.liveGroups.length && !lib.movieGroups.length && !lib.seriesGroups.length) throw new Error('Aucune catégorie sur ce compte');
       lib.langs = { live: langsOf(lib.liveGroups), movies: langsOf(lib.movieGroups), series: langsOf(lib.seriesGroups) };
-      return lib;
+      return { lib: lib, xt: x };
     });
   }
 
@@ -250,10 +250,12 @@ var Sources = (function () {
     if (!L.lazy) return Promise.resolve(L[kind].filter(function (x) { return x.group === name; }));
     var g = L[GKEY[kind]].find(function (x) { return x.name === name; });
     if (!g) return Promise.resolve([]);
-    var mk = kind + ':' + g.id, ck = 'cat:' + S.cacheKey(Store.source()) + ':' + mk, m = catMem[mk];
-    if (m && Date.now() - m.t < TTL) return m.p;
+    // La mémoire est propre à chaque compte : deux abonnements ont souvent les mêmes numéros de catégories.
+    var me = S.xt, id = kind + ':' + g.id, ck = 'cat:' + JSON.stringify([me.base, me.user]) + ':' + id, mk = account() + id, m = catMem[mk];
+    var keep = function (items) { if (S.lib === L) { g.count = items.length; merge(kind, items); } return items; };
+    if (m && Date.now() - m.t < TTL) return m.p.then(keep);
     var fetchIt = function () {
-      return xtApi(ACT[kind], { category_id: g.id }).then(function (arr) {
+      return xtApi(ACT[kind], { category_id: g.id }, 0, me).then(function (arr) {
         var items = asArr(arr).map(function (x) { return MAP[kind](x, g.name); }).filter(function (x) { return !S.isHeader(x); });
         Store.cacheSet(ck, items); return items;
       });
@@ -261,12 +263,21 @@ var Sources = (function () {
     var p = Store.cacheGet(ck).then(function (c) {
       if (c && c.lib && Date.now() - c.t < TTL) return c.lib.filter(function (x) { return !S.isHeader(x); });
       return fetchIt().catch(function (e) { if (c && c.lib) return c.lib; throw e; });
-    }).then(function (items) {
-      g.count = items.length; merge(kind, items); return items;
     });
     catMem[mk] = { t: Date.now(), p: p };
     p.catch(function () { delete catMem[mk]; });
-    return p;
+    return p.then(keep);
+  };
+  function account() { return S.xt ? S.xt.base + '|' + S.xt.user + '|' + S.xt.pass + '|' : ''; }
+  // Favori, historique ou liste gardée : le lien porte les identifiants du jour où il a été enregistré. On remet ceux d'aujourd'hui.
+  S.current = function (it) {
+    var x = S.xt; if (!x || !it || !it.urls || it.type === 'replay') return it;
+    var re = /^(https?:\/\/[^\/]+(?:\/.*)?)\/(live|movie|series)\/[^\/]+\/[^\/]+\/([^\/]+)$/i, first = re.exec(it.urls[0] || '');
+    if (!first) return it;
+    if (first[1] === x.base) return Object.assign({}, it, { urls: it.urls.map(function (u) { var m = re.exec(u); return m ? x.base + '/' + m[2] + '/' + encodeURIComponent(x.user) + '/' + encodeURIComponent(x.pass) + '/' + m[3] : u; }) });
+    // Autre serveur : seulement si le même titre, avec le même numéro, existe dans l'abonnement actuel.
+    var l = S.lib[it.type === 'live' ? 'live' : it.type === 'movie' ? 'movies' : ''] || [];
+    return l.find(function (c) { return c.key === it.key && c.name === it.name; }) || it;
   };
   // Ce qui a déjà été ouvert reste disponible (reprise, favoris, chaîne précédente…).
   var seen = { live: {}, movies: {}, series: {} };
@@ -289,10 +300,16 @@ var Sources = (function () {
     p.catch(function () { delete fullMem[kind]; });
     return p;
   };
-  S.fullReady = function () { return ['live', 'movies', 'series'].every(function (k) { return fullMem[k] && fullMem[k].lib === S.lib && fullMem[k].done; }); };
+  // Une liste refusée par le serveur n'est redemandée qu'au bout d'une minute : la recherche se contente du reste.
+  var fullFail = {};
+  function failed(k) { var f = fullFail[k]; return !!f && f.lib === S.lib && Date.now() - f.t < 60000; }
+  S.fullReady = function () { return ['live', 'movies', 'series'].every(function (k) { return failed(k) || (fullMem[k] && fullMem[k].lib === S.lib && fullMem[k].done && Date.now() - fullMem[k].t < TTL); }); };
+  S.fullPartial = function () { return !!S.lib.lazy && ['live', 'movies', 'series'].some(failed); };
   S.loadFull = function () {
+    var L = S.lib;
     return Promise.all(['live', 'movies', 'series'].map(function (k) {
-      return S.full(k).then(function (l) { fullMem[k].done = true; fullMem[k].list = l; return l; }, function () { return []; });
+      if (failed(k)) return [];
+      return S.full(k).then(function (l) { if (fullMem[k] && fullMem[k].lib === L) { fullMem[k].done = true; fullMem[k].list = l; } return l; }, function () { fullFail[k] = { lib: L, t: Date.now() }; return []; });
     }));
   };
 
@@ -343,7 +360,7 @@ var Sources = (function () {
   var epgMem = {};
   S.epgDay = function (item) {
     if (!S.xt || !item.xid || item.type !== 'live') return Promise.resolve([]);
-    var m = epgMem[item.xid];
+    var ek = account() + item.xid, m = epgMem[ek];
     if (m && Date.now() - m.t < 900000) return m.p;
     var p = xtApi('get_simple_data_table', { stream_id: item.xid }).then(function (r) {
       return asArr(r && r.epg_listings).map(function (e) {
@@ -351,7 +368,7 @@ var Sources = (function () {
           at: String(e.start || ''), archive: String(e.has_archive) === '1' };
       }).filter(function (e) { return e.end > e.start; }).sort(function (a, b) { return a.start - b.start; });
     }).catch(function () { return []; });
-    epgMem[item.xid] = { t: Date.now(), p: p };
+    epgMem[ek] = { t: Date.now(), p: p };
     return p;
   };
   // Replay d'une émission passée : lien « timeshift » du serveur (heure de début telle que le serveur l'écrit).
@@ -403,18 +420,22 @@ var Sources = (function () {
   };
 
   // ---------- Chargement ----------
-  S.load = function (src, progress) {
+  // La source en cours n'est remplacée qu'une fois la nouvelle chargée : un mauvais mot de passe ne casse rien.
+  // `wanted` : dit si ce chargement est toujours d'actualité quand il se termine.
+  S.load = function (src, progress, wanted) {
     progress = progress || function () {};
-    S.xt = null;
     var p;
     if (!src || src.type === 'demo') p = Promise.resolve(demo());
     else if (src.type === 'xtream') p = loadXtream(src, progress);
     else if (src.type === 'm3u') { progress('Téléchargement de la playlist…'); p = getText(src.url, 90000).then(function (t) { progress('Lecture de la playlist…'); return S.parseM3U(t); }); }
     else if (src.type === 'file') p = Promise.resolve(S.parseM3U(src.text || ''));
     else p = Promise.resolve(demo());
-    return p.then(function (lib) {
+    return p.then(function (r) {
+      var lib = r.lib || r, xt = r.xt || null;
       if (!lib.lazy && !lib.live.length && !lib.movies.length && !lib.series.length) throw new Error('Aucune chaîne trouvée dans cette source');
-      S.lib = lib; return lib;
+      if (wanted && !wanted()) { var e = new Error('Chargement remplacé par un autre'); e.stale = true; throw e; }
+      S.lib = lib; S.xt = xt; if (xt) Store.set('account', S.account(xt.info));
+      return lib;
     });
   };
 
@@ -423,7 +444,7 @@ var Sources = (function () {
   // Clé de cache d'une source (le contenu d'un fichier n'en fait pas partie, seulement son nom).
   S.cacheKey = function (src) {
     if (!src || src.type === 'demo') return null;
-    return JSON.stringify([src.type, src.server || '', src.user || '', src.url || '', src.fileName || '', (src.text || '').length]);
+    return JSON.stringify([src.type, src.server || '', src.user || '', src.url || '', src.fileName || '', src.text ? src.text.length : src.len || 0]);
   };
   // Reprend une bibliothèque en cache ; pour Xtream, on remet le compte pour les fiches et le programme.
   S.restore = function (src, lib) {
@@ -431,19 +452,20 @@ var Sources = (function () {
     S.lib = lib.langs ? lib : finish(lib);
   };
 
-  S.search = function (q) {
+  // `keep(type, élément)` : écarte les catégories masquées.
+  S.search = function (q, keep) {
     q = norm(q); if (q.length < 2) return { live: [], movies: [], series: [] };
     // Les titres qui commencent par la recherche d'abord (« FR - » et autres préfixes ignorés).
-    function f(list) {
+    function f(kind, list) {
       var first = [], other = [];
       for (var i = 0; i < list.length && first.length < 60; i++) {
-        var n = norm(list[i].name), at = n.indexOf(q); if (at < 0) continue;
+        var n = norm(list[i].name), at = n.indexOf(q); if (at < 0 || (keep && !keep(kind, list[i]))) continue;
         (at === 0 || norm(S.title(list[i].name)).indexOf(q) === 0 || norm(S.shortGroup(list[i].name)).indexOf(q) === 0 ? first : other).push(list[i]);
       }
       return first.concat(other).slice(0, 60);
     }
     var src = function (k) { var fm = fullMem[k]; return S.lib.lazy && fm && fm.lib === S.lib && fm.list ? fm.list : S.lib[k]; };
-    return { live: f(src('live')), movies: f(src('movies')), series: f(src('series')) };
+    return { live: f('live', src('live')), movies: f('movies', src('movies')), series: f('series', src('series')) };
   };
   function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
   S.norm = norm;

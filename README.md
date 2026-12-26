@@ -162,4 +162,4 @@ Les identifiants, les favoris et l'historique restent dans le navigateur (localS
   - pour la réafficher : Réglages > Catégories ;
   - les catégories adultes sont masquées d'office.
 - **Retirer de l'historique** : bouton jaune (ou X) sur une vignette de « Reprendre ».
-- Tests : `node tests/faux-xtream.js` lance un faux abonnement (identifiants U / P), et `node tests/capture-mobile.js <dossier>` prend des captures d'écran en taille iPhone.
+- Tests : `node tests/faux-xtream.js` lance un faux abonnement (identifiants U / P), et `node tests/capture-mobile.js <dossier>` prend des captures d'écran en taille iPhone. `node tests/anciens-bugs.js` rejoue dans Chrome les bugs corrigés en 1.22.0 (environ 1 minute) : à lancer avant de publier.

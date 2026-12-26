@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.21.0';
+  var VERSION = '1.22.0';
   // Nom de la touche « favori » : la télécommande du Fire TV n'a pas de bouton rouge.
   var fire = !!(window.FireTV && FireTV.on), FAV = fire ? 'OK maintenu' : 'bouton rouge (ou F)';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
@@ -27,7 +27,12 @@ var App = (function () {
     Nav.init(); Player.init();
     Nav.onFocus = onFocus; Nav.onBack = onBack; Nav.onAction = onAction;
     // Au retour d'une chaîne, la sélection revient sur la dernière regardée, même après avoir zappé.
-    Player.onClose = function (it) { A.render(true, it && it.type === 'live' && A.tab === 'live' ? it.key : null); };
+    Player.onClose = function (it) {
+      // Lecture lancée depuis une fiche : on met la fiche à jour (Reprendre, épisode suivant), la page derrière le sera en sortant.
+      if (detail && !$('detail').classList.contains('hidden')) { detail.stale = true; return paintDetail(detail.it, detail.loaded, true); }
+      A.render(true, it && it.type === 'live' && A.tab === 'live' ? it.key : null);
+    };
+    Nav.onStuck = function (dir, el) { if (dir === 'right' && el._enter) el._enter(); };
     document.querySelectorAll('.tab').forEach(function (t) { t.addEventListener('click', function () { A.go(t.dataset.tab, true); }); });
     main.addEventListener('scroll', function () { tuck(); if (A.moreCheck) A.moreCheck(); });
     clock(); setInterval(clock, 15000);
@@ -50,35 +55,39 @@ var App = (function () {
   };
   // Serveur en panne au démarrage : les identifiants sont bons, on réessaie seul tant que rien n'est touché.
   var RETRY_MSG = ' Tes identifiants sont gardés, nouvel essai automatique toutes les 15 s.';
+  var userLoad = false;      // « Charger la source » en cours : l'essai automatique attend
   function retryBoot(src) {
     var key = Sources.cacheKey(src); if (!key) return;
     setTimeout(function () {
       if (A.tab !== 'settings' || Sources.cacheKey(Store.source()) !== key || Sources.lib.lazy || Sources.lib.live.length) return;
-      if (/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) return retryBoot(src);
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') || userLoad) return retryBoot(src);
       loadSource(src, function () {}, true).then(function () { if (A.tab === 'settings') { A.go('home', true); UI.toast('Le serveur répond de nouveau'); preload(); } },
         function (e) { if (A.tab === 'settings') setStatus(e.message + (e.retry ? RETRY_MSG : ''), 'err'); if (e.retry) retryBoot(src); });
     }, 15000);
   }
   function splashStatus(m) { $('splash-status').textContent = m; }
   // Avec un cache : on affiche tout de suite, puis on rafraîchit en arrière-plan.
+  var loading = 0;
   function loadSource(src, progress, fresh) {
     src = src || { type: 'demo' };
+    var my = ++loading, wanted = function () { return my === loading; };
     var key = Sources.cacheKey(src);
-    var network = function () { return Sources.load(src, progress).then(function (lib) { if (key) Store.cacheSet(key, lib); return lib; }); };
-    if (!key || fresh) return network();
+    var network = function () { return Sources.load(src, progress, wanted).then(function (lib) { if (key) Store.cacheSet(key, lib); return lib; }); };
+    var kFile = src.type === 'file' && !src.text;     // fichier déjà lu : sa liste est dans le cache, le texte n'est pas gardé
+    if (!key || (fresh && !kFile)) return network();
     return Store.cacheGet(key).then(function (c) {
-      if (!c || !c.lib) return network();
+      if (!c || !c.lib) { if (kFile) throw new Error('Ce fichier n’est plus en mémoire : choisis-le de nouveau.'); return network(); }
+      if (!wanted()) { var old = new Error(''); old.stale = true; throw old; }
       Sources.restore(src, c.lib);
-      var xt = Sources.xt;
+      if (kFile) return c.lib;
       var kept = Sources.lib;
-      Sources.load(src, function () {}).then(function (lib) {
+      Sources.load(src, function () {}, wanted).then(function (lib) {
         Store.cacheSet(key, lib);
-        if (Sources.cacheKey(Store.source()) !== key) return;
         var sig = function (l) { return ['liveGroups', 'movieGroups', 'seriesGroups'].map(function (k) { return l[k].map(function (g) { return g.name; }).join('|'); }).join('#'); };
-        if (lib.lazy && kept.lazy && sig(lib) === sig(kept)) { Sources.lib = kept; if (!Sources.xt) Sources.xt = xt; else Sources.xt.info = Sources.xt.info || xt.info; return; }
-        if (!Sources.xt) Sources.xt = xt;
+        if (lib.lazy && kept.lazy && sig(lib) === sig(kept)) { Sources.lib = kept; return; }
+        preload();       // catégories changées chez le fournisseur : le chargement d'avance repart sur la nouvelle liste
         if (!Player.isOpen() && $('detail').classList.contains('hidden') && A.tab !== 'settings' && A.tab !== 'search') A.render(true);
-      }, function (e) { Sources.restore(src, c.lib); Sources.xt = xt; console.warn('rafraîchissement impossible', e); });
+      }, function (e) { if (!e.stale) console.warn('rafraîchissement impossible', e); });
       return c.lib;
     });
   }
@@ -127,10 +136,10 @@ var App = (function () {
       var left = Math.round((cur.end - now) / 60000);
       sm.textContent = cur.title + (left > 0 && left < 600 ? ' · encore ' + left + ' min' : '');
     };
-    var c = epgCache[it.key];
+    var ek = Sources.xt.base + '|' + it.key, c = epgCache[ek];
     if (c && Date.now() - c.at < 300000) return paint(c.ep);
     epgTimer = setTimeout(function () {
-      Sources.nowNext(it).then(function (ep) { epgCache[it.key] = { at: Date.now(), ep: ep }; if (ep.length) paint(ep); });
+      Sources.nowNext(it).then(function (ep) { epgCache[ek] = { at: Date.now(), ep: ep }; if (ep.length) paint(ep); });
     }, 450);
   }
 
@@ -180,15 +189,29 @@ var App = (function () {
       return;
     }
     if ((a === 'yellow' || a === 'remove') && Nav.current && UI.items.get(Nav.current) && Store.progress(UI.items.get(Nav.current).key)) {
-      var hi = UI.items.get(Nav.current); Store.forget(hi.key); UI.toast('« ' + UI.name(hi) + ' » retiré de l’historique'); A.render(true); return;
+      var hi = UI.items.get(Nav.current); var nh = neighbours(); Store.forget(hi.key); UI.toast('« ' + UI.name(hi) + ' » retiré de l’historique'); A.render(true); refocus(nh); return;
     }
     if (a === 'fav' || a === 'red') {
       var it = Nav.current && UI.items.get(Nav.current);
       if (!it) return;
-      var on = Store.toggleFav(it);
+      var near = neighbours(), on = Store.toggleFav(it);
       UI.toast(on ? '« ' + it.name + ' » ajouté à Ma liste' : 'Retiré de Ma liste');
-      A.render(true);
+      // Dans une fiche (« Dans la même catégorie ») : la page derrière sera refaite en sortant.
+      if (detail && $('detail').contains(Nav.current)) { detail.stale = true; var st = Nav.current.querySelector('.fav'); if (st) st.remove(); if (on) Nav.current.querySelector('.art').appendChild(UI.el('div', 'fav', '★')); return; }
+      A.render(true); refocus(near);
     }
+  }
+  // La vignette retirée laisse la sélection à sa voisine, dans la même rangée si elle existe encore.
+  function neighbours() {
+    var el = Nav.current, g = el && el.closest('[data-group]'); if (!g) return null;
+    var l = Array.prototype.slice.call(g.querySelectorAll('[data-key]')), i = l.indexOf(el);
+    return { group: g.getAttribute('data-group'), keys: l.slice(i + 1).concat(l.slice(0, Math.max(0, i)).reverse()).slice(0, 4).map(function (x) { return x.getAttribute('data-key'); }) };
+  }
+  function refocus(n) {
+    if ((Nav.current && document.body.contains(Nav.current)) || !n || wantKey && main.querySelector('.grid') && !main.querySelector('.grid .card')) return;
+    var g = main.querySelector('[data-group="' + CSS.escape(n.group) + '"]'), el = null;
+    if (g) n.keys.some(function (k) { return (el = g.querySelector('[data-key="' + CSS.escape(k) + '"]')); });
+    Nav.focus(el || main.querySelector('.group.active') || Nav.home(), { noScroll: !!el });
   }
 
   // Ouvrir un élément : chaîne -> lecteur ; film/série -> fiche.
@@ -320,7 +343,7 @@ var App = (function () {
   }
 
   function dedupe(a) { var s = {}; return a.filter(function (x) { if (s[x.key]) return false; s[x.key] = 1; return true; }); }
-  function resolveLive(items) { var m = {}; Sources.lib.live.forEach(function (c) { m[c.key] = c; }); return items.map(function (i) { return m[i.key] || i; }); }
+  function resolveLive(items) { var m = {}; Sources.lib.live.forEach(function (c) { m[c.key] = c; }); return items.map(function (i) { var c = m[i.key]; return c && c.name === i.name ? c : i; }); }
 
   // ---------- Direct / Films / Séries : catégories à gauche, grille à droite ----------
   // Catégories chargées d'avance, une par une, pour que Direct, Films et Séries s'ouvrent sans attente.
@@ -350,7 +373,7 @@ var App = (function () {
   function catalog(kind) { browse(kind, kind === 'movies' ? 'Films' : 'Séries', Sources.lib[kind], Sources.lib[kind === 'movies' ? 'movieGroups' : 'seriesGroups'], 'poster'); }
 
   // Catégories masquées (bouton rouge sur une catégorie) ; les catégories adultes le sont d'office.
-  var ADULT = /\b(adult[es]?|xxx|porn\w*|18\s?\+|\+\s?18|for adults|hot)\b/i;
+  var ADULT = /\b(adult(e|s|es)?|xxx|porn\w*|hot)\b|(^|\D)18\s?\+|\+\s?18(?!\d)/i;
   A.hidden = function (kind, name) {
     var p = Store.prefs(), h = (p.hidden && p.hidden[kind]) || [];
     return h.indexOf(name) >= 0 || (p.adult !== 'show' && ADULT.test(name));
@@ -426,7 +449,8 @@ var App = (function () {
     entries.forEach(function (g) {
       var b = UI.el('button', 'group focusable' + (A.sel[kind] === g.id ? ' active' : ''), '<span>' + (g.pin ? '<i class="pin">★</i> ' : '') + esc(g.name) + '</span><span>' + (g.count == null ? '' : g.count) + '</span>');
       if (g.id !== '__all' && g.id !== '__fav') b._hide = { kind: kind, name: g.id };
-      b.onclick = function () { A.sel[kind] = g.id; side.querySelectorAll('.group').forEach(function (x) { x.classList.toggle('active', x === b); }); fill(); var f = grid.querySelector('.focusable'); if (f) Nav.focus(f); };
+      b.onclick = function () { A.sel[kind] = g.id; side.querySelectorAll('.group').forEach(function (x) { x.classList.toggle('active', x === b); }); fill(); var f = grid.querySelector('.focusable'); if (f) Nav.focus(f); else enter = b; };
+      b._enter = function () { if (A.sel[kind] === g.id) enter = b; };      // → pendant le chargement : on entrera dans la grille dès qu'elle est là
       // Rester un instant sur une catégorie suffit à l'afficher, sans appuyer sur OK.
       b._peek = function () {
         if (A.sel[kind] === g.id || !document.body.contains(b) || (g.id === '__fav' && !favList.length)) return;
@@ -439,12 +463,11 @@ var App = (function () {
     var act = side.querySelector('.group.active'); if (act) Nav.memory.set(side, act);
 
     // Grille chargée par paquets de 200 au fil du défilement : toutes les chaînes restent accessibles.
-    var fillToken;
+    var fillToken, enter = null;
     function fill() {
-      var sel = A.sel[kind];
+      var sel = A.sel[kind], tk = fillToken = {}; enter = null;
       if (lazy) {
         if (sel === '__fav') return draw(favList);
-        var tk = fillToken = {};
         grid.innerHTML = ''; A.moreCheck = null;
         grid.appendChild(UI.el('div', 'more', 'Chargement de la catégorie…'));
         Sources.group(kind, sel).then(function (items) {
@@ -452,7 +475,7 @@ var App = (function () {
           var had = grid.contains(Nav.current), want = wantKey;
           var b = side.querySelector('.group.active span:last-child'); if (b) b.textContent = items.length;
           draw(kind === 'live' ? items : items.slice().sort(function (a, b) { return (b.added || 0) - (a.added || 0); }));
-          if (had || !Nav.current || !document.body.contains(Nav.current)) { var f = (want && grid.querySelector('[data-key="' + CSS.escape(want) + '"]')) || grid.querySelector('.focusable'); if (f) Nav.focus(f); }
+          if (had || (enter && enter === Nav.current) || !Nav.current || !document.body.contains(Nav.current)) { var f = (want && grid.querySelector('[data-key="' + CSS.escape(want) + '"]')) || grid.querySelector('.focusable'); if (f) Nav.focus(f); }
         }, function (e) { if (fillToken === tk) grid.innerHTML = '<div class="more">Catégorie indisponible : ' + esc(e.message) + '</div>'; });
         return;
       }
@@ -691,11 +714,15 @@ var App = (function () {
     });
     if (changed) Store.setPref('reminders', r);
   }
+  // Un bandeau à la fois : le suivant attend que le premier soit traité.
+  var remindQ = [], remindOn = false;
   function remindBanner(m) {
+    if (remindOn) { remindQ.push(m); return; }
+    remindOn = true;
     var el = $('remind'); if (!el) { el = UI.el('div', 'remind-banner hidden'); el.id = 'remind'; document.body.appendChild(el); }
     el.innerHTML = '<b>Ça commence</b><span>' + esc(m.home + (m.away ? ' – ' + m.away : '')) + '</span><small>OK pour y aller · Retour pour ignorer</small>';
     el.classList.remove('hidden');
-    var done = function () { el.classList.add('hidden'); Nav.pop(layer); clearTimeout(t); };
+    var done = function () { el.classList.add('hidden'); Nav.pop(layer); clearTimeout(t); setTimeout(function () { remindOn = false; var n = remindQ.shift(); if (n) remindBanner(n); }, 2500); };
     var layer = function (a) {
       if (a === 'ok') { done(); A.playMatch(m); return true; }
       if (a === 'back') { done(); return true; }
@@ -731,29 +758,33 @@ var App = (function () {
         Sources.loadFull().then(function () { if (document.body.contains(res)) run(); });
         return;
       }
-      var r = Sources.search(searchQ);
+      var r = Sources.search(searchQ, function (kind, x) { return !A.hidden(kind, x.group); });
       if (r.live.length) res.appendChild(UI.row('Chaînes', r.live, 'square', open(r.live)));
       if (r.movies.length) res.appendChild(UI.row('Films', r.movies, 'poster', open()));
       if (r.series.length) res.appendChild(UI.row('Séries', r.series, 'poster', open()));
       if (searchQ.length >= 2 && !r.live.length && !r.movies.length && !r.series.length) res.appendChild(UI.el('div', 'empty', 'Aucun résultat pour « ' + esc(searchQ) + ' ».'));
+      if (searchQ.length >= 2 && Sources.fullPartial()) res.appendChild(UI.el('div', 'more', 'Une partie du catalogue ne répond pas : la recherche est peut-être incomplète.'));
     }
     input.addEventListener('input', function () { clearTimeout(t); t = setTimeout(run, 220); });
     if (searchQ) run();
   }
 
   // ---------- Fiche film / série ----------
+  // Fiche ouverte : { it, loaded, from (vignette d'où l'on vient), stale (la page derrière est à refaire) }
+  var detail = null;
   function showDetail(it) {
-    var d = $('detail');
+    var d = $('detail'), me = { it: it, loaded: false, from: detail ? detail.from : Nav.current, stale: !!(detail && detail.stale) };
+    detail = me;
     d.innerHTML = '<div class="d-backdrop"></div><div class="d-body"><div class="d-title">' + esc(UI.name(it)) + '</div><div class="d-meta"><span>Chargement…</span></div></div>';
     var back = UI.el('button', 'back-btn focusable', '<svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></svg>Retour');
     back.onclick = closeDetail; d.appendChild(back);
     d.classList.remove('hidden'); d.scrollTop = 0;
     paintDetail(it);
-    (it.type === 'series' ? Sources.seriesInfo(it) : Sources.movieInfo(it)).then(function (full) { if (!d.classList.contains('hidden')) paintDetail(full, true); })
-      .catch(function (e) { UI.toast('Infos indisponibles : ' + e.message); });
+    (it.type === 'series' ? Sources.seriesInfo(it) : Sources.movieInfo(it)).then(function (full) { if (detail !== me) return; me.it = full; me.loaded = true; if (!Player.isOpen()) paintDetail(full, true); })
+      .catch(function (e) { if (detail === me) UI.toast('Infos indisponibles : ' + e.message); });
   }
 
-  function paintDetail(it, loaded) {
+  function paintDetail(it, loaded, refocusFirst) {
     var d = $('detail'), img = it.backdrop ? UI.sized(it.backdrop, 'original') : UI.sized(it.poster, 'w780');
     d.querySelector('.d-backdrop').style.background = (img ? 'center top / cover no-repeat url("' + String(img).replace(/"/g, '%22') + '"), ' : '') + UI.tint(it.name);
     var body = d.querySelector('.d-body');
@@ -775,7 +806,7 @@ var App = (function () {
         btn('Depuis le début', function () { Store.saveProgress(it, 0, h.dur); Player.open(it, [it]); });
       } else first = primary(btn(playIcon + 'Lire', function () { Player.open(it, [it]); }));
     }
-    var favB = btn(Store.isFav(it.key) ? UI.icon.check : UI.icon.plus, function () { var on = Store.toggleFav(it); favB.innerHTML = on ? UI.icon.check : UI.icon.plus; UI.toast(on ? 'Ajouté à Ma liste' : 'Retiré de Ma liste'); });
+    var favB = btn(Store.isFav(it.key) ? UI.icon.check : UI.icon.plus, function () { var on = Store.toggleFav(it); if (detail) detail.stale = true; favB.innerHTML = on ? UI.icon.check : UI.icon.plus; UI.toast(on ? 'Ajouté à Ma liste' : 'Retiré de Ma liste'); });
     favB.classList.add('round');
     if (it.cast) body.appendChild(UI.el('div', 'd-cast', 'Avec ' + esc(it.cast) + (it.director ? '<br>Réalisation ' + esc(it.director) : '')));
 
@@ -828,12 +859,15 @@ var App = (function () {
         body.appendChild(r);
       }).catch(function () {});
     }
-    if (!loaded || !Nav.current || !d.contains(Nav.current)) Nav.focus(first || favB);
+    if (!loaded || refocusFirst || !Nav.current || !d.contains(Nav.current)) Nav.focus(first || favB);
   }
   function closeDetail() {
     $('detail').classList.add('hidden'); $('detail').innerHTML = '';
-    var el = Nav.all()[0]; var keep = main.querySelector('.focused') || el;
-    Nav.current = null; Nav.focus(keep, { noScroll: true });
+    var me = detail || {}; detail = null;
+    Nav.current = me.from || null;
+    if (me.stale) A.render(true);
+    if (Nav.current && document.body.contains(Nav.current)) Nav.focus(Nav.current, { noScroll: true });
+    else if (!(wantKey && ((A.tab === 'home' && A.pending) || main.querySelector('.grid .more')))) Nav.focus(main.querySelector('.group.active') || Nav.home(), { noScroll: true });
   }
 
   // ---------- Réglages ----------
@@ -888,16 +922,19 @@ var App = (function () {
 
     go.onclick = function () {
       setStatus('Chargement…');
-      var candidate = Object.assign({}, form);
+      var candidate = Object.assign({}, form), at = Nav.current;
+      userLoad = true;
       loadSource(candidate, setStatus, true).then(function (lib) {
-        Store.setSource(candidate);
+        userLoad = false;
+        var saved = Store.setSource(candidate);
         var a = candidate.type === 'xtream' && Store.get('account', null);
         // Avec Xtream, seules les catégories sont chargées à ce stade : annoncer « 0 chaînes » ferait croire à une panne.
         var n = lib.lazy ? [lib.liveGroups.length, lib.movieGroups.length, lib.seriesGroups.length] : null;
         setStatus((n ? 'Connecté : ' + n[0] + ' catégories de chaînes, ' + n[1] + ' de films, ' + n[2] + ' de séries.' : 'OK : ' + lib.live.length + ' chaînes, ' + lib.movies.length + ' films, ' + lib.series.length + ' séries.') + (a ? ' ' + Sources.accountText(a) + '.' : ''), 'ok');
-        UI.toast('Source chargée'); preload();
-        setTimeout(function () { if (A.tab === 'settings' && Sources.cacheKey(Store.source()) === Sources.cacheKey(candidate)) A.go(n && !n[0] || !n && !lib.live.length ? 'home' : 'live', true); }, 2500);
-      }, function (e) { setStatus(e.message, 'err'); });
+        UI.toast(saved ? 'Source chargée' : 'Source chargée, mais mémoire pleine : elle ne sera pas gardée'); preload();
+        // On passe à Direct tout seul, sauf si la personne a déjà bougé dans les réglages.
+        setTimeout(function () { if (A.tab === 'settings' && Nav.current === at && !/^(INPUT|SELECT)$/.test((document.activeElement || {}).tagName || '') && Sources.cacheKey(Store.source()) === Sources.cacheKey(candidate)) A.go(n && !n[0] || !n && !lib.live.length ? 'home' : 'live', true); }, 2500);
+      }, function (e) { if (e.stale) return; userLoad = false; setStatus(e.message, 'err'); });
     };
     p1.appendChild(go);
     p1.appendChild(UI.el('div', 'status', '')).id = 'status';

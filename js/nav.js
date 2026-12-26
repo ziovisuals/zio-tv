@@ -96,17 +96,23 @@ var Nav = (function () {
     if (N.onFocus) N.onFocus(el);
   };
 
+  // Sélection perdue (élément disparu) : on repart du contenu, sinon de l'onglet ouvert. Jamais de la Recherche, premier onglet de la barre.
+  N.home = function () {
+    var a = N.all(), main = document.getElementById('main');
+    return a.filter(function (el) { return main.contains(el) && el.getBoundingClientRect().bottom > 0; })[0] || a.filter(function (el) { return el.matches('.tab.active'); })[0] || a[0];
+  };
+
   // Choix géométrique du voisin le plus proche dans la direction demandée.
   N.move = function (dir) {
     var cur = N.current;
-    if (!cur || !document.body.contains(cur) || !visible(cur)) { N.focus(N.all()[0]); return; }
+    if (!cur || !document.body.contains(cur) || !visible(cur)) { N.focus(N.home()); return; }
     var r = cur.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    var best = null, bestScore = Infinity, curGroup = cur.closest('[data-group]'), fromBar = !!cur.closest('#tabbar');
+    var best = null, bestScore = Infinity, curGroup = cur.closest('[data-group]'), fromBar = !!cur.closest('#tabbar'), fromSide = cur.classList.contains('group');
     // D'abord dans la même rangée / grille (rapide), puis dans tout l'écran si on en sort.
     var pick = function (list) { list.forEach(function (el) {
       if (el === cur) return;
       var c = el.getBoundingClientRect(), ex = c.left + c.width / 2, ey = c.top + c.height / 2, major, minor;
-      if (dir === 'right') { if (c.left < r.right - 4 && ex <= cx + 4) return; var ov = overlap(r.top, r.bottom, c.top, c.bottom); if (!ov && (fromBar || el.closest('#tabbar'))) return; major = c.left - r.right; minor = ov ? 0 : Math.abs(ey - cy); }
+      if (dir === 'right') { if (c.left < r.right - 4 && ex <= cx + 4) return; var ov = overlap(r.top, r.bottom, c.top, c.bottom); if (!ov && (fromBar || el.closest('#tabbar') || (fromSide && !el.closest('.grid')))) return; major = c.left - r.right; minor = ov ? 0 : Math.abs(ey - cy); }
       if (dir === 'left') { if (c.right > r.left + 4 && ex >= cx - 4) return; var ov = overlap(r.top, r.bottom, c.top, c.bottom); if (!ov && (fromBar || el.closest('#tabbar'))) return; major = r.left - c.right; minor = ov ? 0 : Math.abs(ey - cy); }
       if (dir === 'down') { if (c.top < r.bottom - 4 && ey <= cy + 4) return; major = c.top - r.bottom; minor = overlap(r.left, r.right, c.left, c.right) ? Math.abs(ex - cx) * 0.02 : Math.abs(ex - cx); }
       if (dir === 'up') { if (c.bottom > r.top + 4 && ey >= cy - 4) return; major = r.top - c.bottom; minor = overlap(r.left, r.right, c.left, c.right) ? Math.abs(ex - cx) * 0.02 : Math.abs(ex - cx); }
@@ -115,7 +121,7 @@ var Nav = (function () {
     }); };
     if (curGroup) pick(Array.prototype.filter.call(curGroup.querySelectorAll('.focusable'), visible));
     if (!best) pick(N.all());
-    if (!best) return;
+    if (!best) { if (N.onStuck) N.onStuck(dir, cur); return; }
     // En changeant de rangée, on retrouve la dernière vignette visitée (comme sur tvOS).
     var g = best.closest('[data-group]');
     if (g && g !== curGroup && (dir === 'up' || dir === 'down')) {

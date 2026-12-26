@@ -9,12 +9,13 @@ var Store = (function () {
       var val = JSON.parse(v); memo[k] = { raw: v, val: val }; return val;
     } catch (e) { return d; }
   }
-  function set(k, v) { try { delete memo[k]; localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) { console.warn('stockage plein', e); } }
+  function set(k, v) { try { delete memo[k]; localStorage.setItem(P + k, JSON.stringify(v)); return true; } catch (e) { console.warn('stockage plein', e); return false; } }
 
   return {
     get: get, set: set,
     source: function () { return get('source', null); },
-    setSource: function (s) { set('source', s); },
+    // Le texte d'un fichier M3U est trop gros pour ce stockage : la liste lue est dans le cache (IndexedDB), on n'en garde que la taille.
+    setSource: function (s) { if (s && s.text) { s = Object.assign({}, s, { len: s.text.length }); delete s.text; } return set('source', s); },
     prefs: function () { return Object.assign({}, { proxy: 'auto', engine: 'auto', lastChannel: null, autoplay: false, fx: 'auto' }, get('prefs', {})); },
     setPref: function (k, v) { var p = this.prefs(); p[k] = v; set('prefs', p); },
 

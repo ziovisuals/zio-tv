@@ -145,7 +145,7 @@ var UI = (function () {
       info.querySelector('.hero-meta').innerHTML = meta.join('<span class="sep">·</span>') + (tags ? ' ' + tags : '');
       info.querySelector('.hero-text').textContent = it.plot || (live ? 'Reprends la chaîne là où tu l’avais laissée.' : '');
       play.querySelector('span').textContent = live ? 'Regarder' : it.type === 'series' ? 'Voir la série' : 'Lire';
-      more.style.display = live ? 'none' : '';
+      more.style.display = live || it.type === 'episode' ? 'none' : '';
       paintFav();
       if (!quiet) { info.classList.remove('in'); void info.offsetWidth; info.classList.add('in'); }
     }

@@ -176,7 +176,7 @@ var Mobile = (function () {
     }
     // Lien lisible par iOS : le .m3u8 d'abord (iOS ne lit pas le .ts brut).
     function urls(it) {
-      var u = (it.urls || []).slice();
+      var u = (Sources.current(it).urls || []).slice();
       u.sort(function (a, b) { return (/\.m3u8/i.test(b) ? 1 : 0) - (/\.m3u8/i.test(a) ? 1 : 0); });
       return u;
     }
