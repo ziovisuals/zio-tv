@@ -478,3 +478,19 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 html.mobile #version { display: none; }   /* téléphone : la barre d'onglets est là, la version reste dans Réglages */
 .group .pin { font-style: normal; color: #ffd60a; }
 .group.focused .pin { color: #b38600; }
+
+/* ---------- Télé : textes lisibles depuis le canapé ---------- */
+html.tv { --muted: rgba(235, 235, 245, .82); --faint: rgba(235, 235, 245, .64); }
+html.tv .card-label { font-size: 1.35rem; }
+html.tv .card-label small { font-size: 1.2rem; }
+html.tv .row-title small, html.tv .chip small { font-size: 1.2rem; }
+html.tv .group { font-size: 1.4rem; }
+html.tv .chip { font-size: 1.3rem; }
+html.tv .more, html.tv .page-hint, html.tv .settings p.note, html.tv .d-cast, html.tv .field label { font-size: 1.35rem; }
+html.tv .osd-hint, html.tv .opts p { font-size: 1.2rem; }
+html.tv .m-ch, html.tv .m-teams small { font-size: 1.2rem; }
+html.tv .g-head .g-line span { font-size: 1.15rem; }
+html.tv .g-prog small { font-size: 1.1rem; }
+html.tv .g-info span { font-size: 1.3rem; }
+.s-past { margin-top: 1.6rem; }
+.s-past .langbar { margin-top: .8rem; }

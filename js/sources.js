@@ -342,7 +342,7 @@ var Sources = (function () {
         seasons[sn] = asArr(r.episodes[sn]).map(function (e) {
           var ei = e.info || {};
           return { key: 'e:' + e.id, type: 'episode', name: e.title, seriesName: item.name, seriesKey: item.key, seriesXid: item.xid, season: sn, num: +e.episode_num,
-            poster: ei.movie_image || item.poster, plot: ei.plot, duration: ei.duration, ext: e.container_extension,
+            poster: ei.movie_image || item.poster, plot: ei.plot, duration: S.dur(ei.duration), ext: e.container_extension,
             urls: [xtUrl('series', e.id, e.container_extension || 'mp4')] };
         });
       });

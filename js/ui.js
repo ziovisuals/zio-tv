@@ -64,7 +64,7 @@ var UI = (function () {
     else {
       // Longue rangée : une douzaine de vignettes, les suivantes à mesure qu'on avance.
       var n = 0, more = function (k) { put(items.slice(n, n + k)); n = Math.min(items.length, n + k); };
-      more(14);
+      more(Math.max(14, (opts.upto || 0) + 6));      // `upto` : vignette à retrouver, même loin dans la rangée
       shelf.addEventListener('scroll', function () { if (n < items.length && shelf.scrollLeft + shelf.clientWidth * 2 > shelf.scrollWidth) more(10); });
       // Liste mise à jour pendant qu'on la regarde : rien ne bouge si les vignettes affichées sont les mêmes. Faux = rangée à refaire.
       r.update = function (list, count) {

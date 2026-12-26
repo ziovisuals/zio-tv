@@ -1,7 +1,7 @@
 // Zio TV — pages, fiche détail, réglages et démarrage.
 var App = (function () {
   // Version : à changer à chaque mise en ligne pour voir sur la TV que la mise à jour est arrivée.
-  var VERSION = '1.24.0';
+  var VERSION = '1.25.0';
   // Nom de la touche « favori » : la télécommande du Fire TV n'a pas de bouton rouge.
   var fire = !!(window.FireTV && FireTV.on), FAV = fire ? 'OK maintenu' : 'bouton rouge (ou F)';
   var A = { tab: 'home', sel: { live: '__all', movies: '__all', series: '__all' } };
@@ -22,7 +22,7 @@ var App = (function () {
     main = $('main');
     if (window.Mobile) Mobile.setup();
     if (window.FireTV && FireTV.on) FireTV.setup();
-    A.applyFx();
+    A.applyFx(); document.documentElement.classList.toggle('tv', A.isTV);
     // Version en bas à droite : on sait d'un coup d'œil (ou sur une photo) ce qui tourne sur la télé.
     var ver = UI.el('div', '', 'v' + VERSION + (fire ? ' · app ' + FireTV.appVersion : '')); ver.id = 'version'; document.body.appendChild(ver);
     Nav.init(); Player.init();
@@ -109,10 +109,11 @@ var App = (function () {
 
   // ---------- Onglets ----------
   A.go = function (tab, focusContent) {
+    clearTimeout(tabTimer); aimed = null;
     A.tab = tab;
     document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('active', t.dataset.tab === tab); });
     A.render(); A.remember();
-    if (focusContent) { var first = main.querySelector('.group.active') || Nav.all().filter(function (el) { return main.contains(el); })[0]; if (first) Nav.focus(first); }
+    if (focusContent) { var first = main.querySelector('.group.active') || Nav.all().filter(function (el) { return main.contains(el); })[0] || (tab === 'mylist' && document.querySelector('.tab.active')); if (first) Nav.focus(first); }
   };
 
   // Vignette à resélectionner quand la liste arrive après coup (catégorie chargée en différé).
@@ -134,6 +135,8 @@ var App = (function () {
         var late = main.querySelector('[data-key="' + CSS.escape(key) + '"]');
         if (late) { main.scrollTop = y; Nav.focus(late); }
       });
+      // Rien à attendre sur ces pages : la sélection ne reste jamais dans le vide.
+      if ((A.tab === 'mylist' || (A.tab === 'search' && !wantKey)) && $('detail').classList.contains('hidden') && !(Nav.current && document.body.contains(Nav.current))) { wantKey = null; Nav.focus(Nav.home()); }
     }
   };
 
@@ -157,16 +160,18 @@ var App = (function () {
     }, 450);
   }
 
-  var peekTimer = 0;
+  var peekTimer = 0, aimed = null;      // aimed : onglet survolé, pas encore ouvert
   function onFocus(el) {
     clearTimeout(peekTimer); if (el._peek) peekTimer = setTimeout(function () { if (Nav.current === el) el._peek(); }, 350);
     var tab = el.closest('.tab');
     if (tab) {
       $('tabbar').classList.remove('tucked');
       clearTimeout(tabTimer);
-      if (tab.dataset.tab !== A.tab) tabTimer = setTimeout(function () { A.go(tab.dataset.tab); }, 260);
+      if (tab.dataset.tab !== A.tab) { aimed = tab.dataset.tab; tabTimer = setTimeout(function () { A.go(tab.dataset.tab); }, 260); } else aimed = null;
       return;
     }
+    // Descendu avant que l'onglet survolé soit ouvert : on l'ouvre et on y entre, au lieu de rester dans une page qui va disparaître.
+    if (aimed) { var to = aimed; aimed = null; if (main.contains(el)) return A.go(to, true); clearTimeout(tabTimer); }
     tuck();
     if (el._g) return guideFocus(el);
     var it = UI.items.get(el);
@@ -184,8 +189,10 @@ var App = (function () {
       if (window.tizen && tizen.application) { try { tizen.application.getCurrentApplication().exit(); } catch (e) {} }
       return;
     }
+    // Au milieu d'une longue liste : Retour ramène d'abord à la colonne des catégories.
+    var act = Nav.current && Nav.current.closest('.grid') && main.querySelector('.group.active');
     main.scrollTop = 0;
-    Nav.focus(document.querySelector('.tab[data-tab="' + A.tab + '"]'));
+    Nav.focus(act || document.querySelector('.tab[data-tab="' + A.tab + '"]'));
   }
 
   function onAction(a) {
@@ -500,7 +507,7 @@ var App = (function () {
       var sentinel = UI.el('div', 'more');
       function more() {
         var frag = document.createDocumentFragment();
-        items.slice(shown, shown + STEP).forEach(function (it, i) { frag.appendChild(UI.card(it, variant, onOpen, kind === 'live' ? String(shown + i + 1) : it.year || '')); });
+        items.slice(shown, shown + STEP).forEach(function (it, i) { frag.appendChild(UI.card(it, variant, onOpen, kind === 'live' ? String(shown + i + 1) : it.year || Sources.yearOf(it.name))); });
         shown = Math.min(items.length, shown + STEP);
         grid.insertBefore(frag, sentinel);
         sentinel.textContent = shown < items.length ? shown + ' / ' + items.length + ' — la suite se charge en descendant' : '';
@@ -763,6 +770,16 @@ var App = (function () {
     box.appendChild(input); main.appendChild(UI.el('div', '', '')).style.height = '1rem'; main.appendChild(box);
     var res = UI.el('div'); main.appendChild(res);
     var note = UI.el('div', 'more'); main.appendChild(note);
+    // Dernières recherches (celles qui ont servi à ouvrir un titre) : taper à la télécommande est long.
+    var past = UI.el('div', 's-past'); main.appendChild(past);
+    function paintPast() {
+      var l = Store.get('searches', []).filter(function (x) { return x !== searchQ.trim(); });
+      past.innerHTML = l.length ? '<h2 class="row-title">Recherches récentes</h2>' : ''; if (!l.length) return;
+      var bar = UI.el('div', 'langbar'); bar.setAttribute('data-group', 'past'); past.appendChild(bar);
+      l.forEach(function (x) { var b = UI.el('button', 'chip focusable', esc(x)); b.onclick = function () { input.value = x; main.scrollTop = 0; Nav.focus(input); run(); }; bar.appendChild(b); });
+      var c = UI.el('button', 'chip focusable', '✕ Effacer'); c.onclick = function () { Store.set('searches', []); paintPast(); Nav.focus(input); }; bar.appendChild(c);
+    }
+    function opener(list) { var go = open(list); return function (it) { var q = searchQ.trim(); Store.set('searches', [q].concat(Store.get('searches', []).filter(function (x) { return x !== q; })).slice(0, 8)); go(it); }; }
     var t, late, rows = {}, shownFor = null, asked = 0, here = function () { return document.body.contains(res); };
     // Pour chaque type : catégories masquées, et catégories de la langue choisie (elles passent devant).
     function view(kind) {
@@ -773,7 +790,7 @@ var App = (function () {
     function keep(kind, x) { return !A.hidden(kind, x.group); }
     function run() {
       clearTimeout(late); late = 0;
-      searchQ = input.value;
+      if (searchQ !== input.value || !past.firstChild) { searchQ = input.value; paintPast(); }
       var q = searchQ, my = ++asked, long = Sources.norm(q).trim().length >= 2;
       if (!Sources.lib.lazy) return paint(q, long, Sources.search(q, keep));
       Index.search(q, view).then(function (r) {
@@ -785,12 +802,13 @@ var App = (function () {
     }
     function paint(q, long, r) {
       // La liste se complète pendant qu'on s'y promène : on reste sur la même vignette.
-      var cur = Nav.current && res.contains(Nav.current) ? Nav.current.getAttribute('data-key') : null, moved = false, prev = null;
+      var lost = !Nav.current || !document.body.contains(Nav.current), cur = lost ? wantKey : res.contains(Nav.current) ? Nav.current.getAttribute('data-key') : null, moved = lost, prev = null;
+      wantKey = null;
       [['live', 'Chaînes', 'square'], ['movies', 'Films', 'poster'], ['series', 'Séries', 'poster']].forEach(function (d) {
         var l = r[d[0]], old = rows[d[0]], n = r.total && r.total[d[0]] || l.length, el = null;
         if (l.length) {
           if (old && shownFor === q && old.update(l, n)) el = old;
-          else el = UI.row(d[1], l, d[2], open(d[0] === 'live' ? l : null), { grow: true, count: n, sub: Sources.version });
+          else el = UI.row(d[1], l, d[2], opener(d[0] === 'live' ? l : null), { grow: true, upto: cur ? l.findIndex(function (x) { return x.key === cur; }) : 0, count: n, sub: Sources.version });
         }
         if (el !== old) { moved = true; if (old) old.remove(); if (el) res.insertBefore(el, prev ? prev.nextSibling : res.firstChild); rows[d[0]] = el; }
         if (el) prev = el;
@@ -805,7 +823,7 @@ var App = (function () {
     Index.onchange = function () { if (here() && !Player.isOpen()) soon(); };
     if (Sources.lib.lazy && !Index.building() && !Index.ready()) preload();
     input.addEventListener('input', function () { clearTimeout(t); t = setTimeout(run, 120); });
-    if (searchQ) run();
+    if (searchQ) run(); else paintPast();
   }
 
   // ---------- Fiche film / série ----------
@@ -993,11 +1011,11 @@ var App = (function () {
       b.onclick = function () { var v = Store.prefs()[key]; Store.setPref(key, values[(values.indexOf(v) + 1) % values.length]); paint(); if (after) after(); };
       paint(); p2.appendChild(b);
     };
-    toggle('Proxy local', 'proxy', ['auto', 'off'], ['Auto', 'Désactivé'], function () { Sources.detectProxy().then(function (ok) { UI.toast(ok ? 'Proxy actif' : 'Proxy inactif'); }); });
+    if (!window.ZIOTV_SHELL) toggle('Proxy local', 'proxy', ['auto', 'off'], ['Auto', 'Désactivé'], function () { Sources.detectProxy().then(function (ok) { UI.toast(ok ? 'Proxy actif' : 'Proxy inactif'); }); });
     toggle('Au démarrage', 'autoplay', [false, true], ['Accueil', 'Dernière chaîne regardée']);
     toggle('Affichage', 'fx', ['auto', 'lite', 'full'], ['Auto (' + (A.isTV ? 'léger sur TV' : 'complet') + ')', 'Léger (plus fluide)', 'Complet (effets de verre)'], A.applyFx);
-    toggle('Moteur vidéo', 'engine', ['auto', 'native'], ['Auto (hls.js / mpegts)', 'Lecteur natif de la TV']);
-    p2.appendChild(UI.el('p', 'note', 'Proxy : ' + (Sources.useProxy ? 'actif (serveur Zio TV détecté)' : (window.ZIOTV_SHELL ? 'inutile dans l’app TV.' : 'inactif — sur l’ordi, lance « node server.js » puis ouvre http://localhost:8080.')) +
+    if (!fire) toggle('Moteur vidéo', 'engine', ['auto', 'native'], ['Auto (hls.js / mpegts)', 'Lecteur natif de la TV']);
+    if (!fire) p2.appendChild(UI.el('p', 'note', (window.ZIOTV_SHELL ? '' : 'Proxy : ' + (Sources.useProxy ? 'actif (serveur Zio TV détecté)' : 'inactif — sur l’ordi, lance « node server.js » puis ouvre http://localhost:8080.')) +
       ' Pendant la lecture : touche D ou bouton jaune pour l’écran de debug.'));
     s.appendChild(p2);
 

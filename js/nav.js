@@ -107,6 +107,7 @@ var Nav = (function () {
     var cur = N.current;
     if (!cur || !document.body.contains(cur) || !visible(cur)) { N.focus(N.home()); return; }
     var r = cur.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    if (dir === 'down' && cur.closest('.search-box')) r = cur.closest('.search-box').getBoundingClientRect(), cx = r.left;      // la barre fait toute la largeur : on descend sur le premier élément, pas au milieu
     var best = null, bestScore = Infinity, curGroup = cur.closest('[data-group]'), fromBar = !!cur.closest('#tabbar'), fromSide = cur.classList.contains('group');
     // D'abord dans la même rangée / grille (rapide), puis dans tout l'écran si on en sort.
     var pick = function (list) { list.forEach(function (el) {
